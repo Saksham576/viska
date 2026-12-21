@@ -32,6 +32,33 @@ class TestStripNonSpeech:
     def test_whitespace_collapsed(self) -> None:
         assert strip_non_speech("  hej   du  ") == "hej du"
 
+    @pytest.mark.parametrize("text", [
+        "Anna (min syster) kommer på fredag",
+        "Se bilaga [2] i avtalet.",
+        "Kostnaden (cirka 500 kr) är betald.",
+    ])
+    def test_keeps_brackets_that_are_part_of_the_speech(self, text):
+        assert strip_non_speech(text) == text
+        result = TranscribeResult(segments=[Segment(text, 0, 1000)])
+        assert result.text == text
+
+    @pytest.mark.parametrize("text", [
+        "(upbeat music)", "[dog barking].", " (Textning av någon) ", "[_TT_123]",
+        "(Applause.)", "[ BLANK_AUDIO ]", "(speaking foreign language)", "(a) [b]",
+    ])
+    def test_drops_a_segment_that_is_only_an_annotation(self, text):
+        assert strip_non_speech(text).strip(" .") == ""
+
+    def test_drops_known_annotations_inside_speech(self):
+        assert strip_non_speech("Ja [_BEG_] visst (Skrattar) då [Inaudible].") == "Ja visst då ."
+
+    def test_an_annotation_segment_is_dropped_from_the_joined_text(self):
+        result = TranscribeResult(segments=[
+            Segment("(upbeat music)", 0, 1), Segment("Anna (min syster)", 1, 2),
+            Segment("[door slams]", 2, 3), Segment("kommer.", 3, 4),
+        ])
+        assert result.text == "Anna (min syster) kommer."
+
 
 class TestTranscribeResult:
     def test_text_joins_and_cleans(self) -> None:

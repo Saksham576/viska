@@ -33,6 +33,7 @@ from viska.core.engines.base import (
     Segment,
     TranscribeResult,
     drop_edge_hallucinations,
+    join_speech,
     strip_non_speech,
 )
 from viska.core.engines.longform import (  # noqa: F401  (re-exported for tests/scripts)
@@ -1311,7 +1312,7 @@ class DictationService(QObject):
                     heard.append(segment.text)
                     if self._is_active_job(job):
                         self.partialText.emit(
-                            strip_non_speech(" ".join(filter(None, (earlier, *heard)))))
+                            join_speech((earlier, *heard)))
 
                 inference_started = time.perf_counter()
                 with self._progressive_lease.inference(
@@ -2072,7 +2073,7 @@ class DictationService(QObject):
                 if not self._is_active_job(job):
                     return
                 last_preview_emit = now
-                self.partialText.emit(strip_non_speech(" ".join(parts)))
+                self.partialText.emit(join_speech(parts))
 
             def on_segment(segment: Segment) -> None:
                 parts.append(segment.text)
