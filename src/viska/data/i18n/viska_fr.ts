@@ -4197,6 +4197,10 @@ Détails techniques : %1</translation>
         <source>Unknown provider.</source>
         <translation>Fournisseur inconnu.</translation>
     </message>
+    <message>
+        <source>Proofreading took too long.</source>
+        <translation>La relecture a pris trop de temps.</translation>
+    </message>
 </context>
 <context>
     <name>RemoteHostController</name>

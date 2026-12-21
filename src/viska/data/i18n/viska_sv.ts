@@ -4253,6 +4253,10 @@ Teknisk information: %1</translation>
         <source>Unknown provider.</source>
         <translation>Okänd leverantör.</translation>
     </message>
+    <message>
+        <source>Proofreading took too long.</source>
+        <translation>Korrekturläsningen tog för lång tid.</translation>
+    </message>
 </context>
 <context>
     <name>RemoteHostController</name>

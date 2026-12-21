@@ -1,9 +1,12 @@
 """M4: proofreading — prompts, providers, streaming, diff, controller, usage."""
 
+import contextlib
 import json
 import logging
 import shutil
+import socket
 import threading
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -11,8 +14,15 @@ import pytest
 from viska.core.delivery import FinalizationPipeline
 from viska.core.proofread import PROOFREAD_PROVIDERS
 from viska.core.proofread import base as proofread_base
+from viska.core.proofread import controller as controller_mod
 from viska.core.proofread.anthropic import AnthropicProofreader
-from viska.core.proofread.base import LEVELS, ProofreadError, ProofreadResult, load_prompt
+from viska.core.proofread.base import (
+    LEVELS,
+    ProofreadError,
+    ProofreadResult,
+    command_prompt,
+    load_prompt,
+)
 from viska.core.proofread.controller import ProofreadController
 from viska.core.proofread.diffview import diff_html
 from viska.core.proofread.ollama import OllamaCloudProofreader, OllamaProofreader
@@ -1116,3 +1126,193 @@ def test_intuitive_mode_still_tidies_ellipses_but_custom_prompt_does_not() -> No
     custom = provider.proofread("vi får väl se", "intuitive", "sv", system_override="Mine.")
     assert custom.text == "Vi får väl se..."
     provider.close()
+
+
+class SlowProvider:
+    """Blocks in proofread() until released; close() releases it, as a socket shutdown does."""
+
+    model = "slow"
+
+    def __init__(self, loading: bool = False, unblock_on_close: bool = True) -> None:
+        self.release = threading.Event()
+        self.started = threading.Event()
+        self.returned = threading.Event()
+        self.closed = 0
+        self.loading = loading
+        self.unblock_on_close = unblock_on_close
+
+    def needs_model_load(self) -> bool:
+        return self.loading
+
+    def proofread(self, text, level, prompt_language, on_chunk=None, system_override=""):
+        self.started.set()
+        assert self.release.wait(5)
+        if on_chunk:
+            on_chunk("late chunk")
+        self.returned.set()
+        return ProofreadResult("late answer")
+
+    def close(self) -> None:
+        self.closed += 1
+        if self.unblock_on_close:
+            self.release.set()
+
+
+class TestAutomaticTimeout:
+    @staticmethod
+    def _controller(tmp_path, providers):
+        settings = SettingsService(tmp_path / "config.json")
+        queue = list(providers)
+        controller = ProofreadController(settings, provider_factory=lambda _id: queue.pop(0))
+        seen: dict[str, list] = {"ready": [], "failed": [], "chunks": [], "preview": []}
+        controller.automaticReady.connect(lambda *a: seen["ready"].append(a))
+        controller.automaticFailed.connect(lambda *a: seen["failed"].append(a))
+        controller.previewChunk.connect(seen["chunks"].append)
+        controller.previewReady.connect(lambda *a: seen["preview"].append(a))
+        return controller, settings, seen
+
+    @staticmethod
+    def _short_limit(monkeypatch, seconds: float = 0.1) -> None:
+        monkeypatch.setattr(controller_mod, "AUTOMATIC_TIMEOUT_BASE_SECONDS", seconds)
+
+    def test_limit_grows_with_the_text_up_to_a_minute(self) -> None:
+        assert controller_mod.automatic_timeout_seconds("") == 12.0
+        assert controller_mod.automatic_timeout_seconds("x" * 1200) == 22.0
+        assert controller_mod.automatic_timeout_seconds("x" * 100_000) == 60.0
+
+    def test_timeout_fails_once_ignores_the_late_answer_and_frees_the_controller(
+        self, qapp, tmp_path, qtbot, monkeypatch
+    ) -> None:
+        self._short_limit(monkeypatch)
+        hung = SlowProvider(unblock_on_close=False)
+        following = SlowProvider()
+        following.release.set()
+        controller, _, seen = self._controller(tmp_path, [hung, following])
+        assert controller.request_automatic("raw text", "grammar")
+        qtbot.waitUntil(lambda: bool(seen["failed"]), timeout=2000)
+        assert seen["failed"] == [("raw text", "Proofreading took too long.", "")]
+        assert controller.busy is False
+        assert hung.closed >= 1
+
+        hung.release.set()  # the old worker answers after all
+        assert hung.returned.wait(2)
+        qtbot.wait(100)
+        assert seen["ready"] == []
+        assert seen["chunks"] == []
+        assert len(seen["failed"]) == 1
+
+        monkeypatch.setattr(controller_mod, "AUTOMATIC_TIMEOUT_BASE_SECONDS", 5.0)
+        with qtbot.waitSignal(controller.automaticReady, timeout=2000):
+            assert controller.request_automatic("next", "grammar")
+
+    def test_pipeline_delivers_the_raw_text_and_moves_on(
+        self, qapp, tmp_path, qtbot, monkeypatch
+    ) -> None:
+        self._short_limit(monkeypatch, 0.2)
+        hung = SlowProvider()
+        following = SlowProvider()
+        following.release.set()
+        controller, settings, _ = self._controller(tmp_path, [hung, following])
+        settings.autoProofreadMode = "local"
+        pipeline = FinalizationPipeline(settings, controller)
+        delivered: list[str] = []
+        statuses: list[str] = []
+        pipeline.finalText.connect(delivered.append)
+        pipeline.statusChanged.connect(statuses.append)
+        pipeline.finalize("first")
+        pipeline.finalize("second")
+        qtbot.waitUntil(lambda: len(delivered) == 2, timeout=3000)
+        assert delivered == ["first", "late answer"]
+        assert statuses == [
+            "Automatic proofreading failed; delivered original text. Proofreading took too long."
+        ]
+
+    @pytest.mark.parametrize("kind", ["manual", "rewrite"])
+    def test_manual_and_rewrite_requests_have_no_limit(
+        self, qapp, tmp_path, qtbot, monkeypatch, kind
+    ) -> None:
+        self._short_limit(monkeypatch)
+        provider = SlowProvider()
+        controller, _, seen = self._controller(tmp_path, [provider])
+        if kind == "manual":
+            controller.request("text", "grammar")
+        else:
+            config = replace(
+                controller.automatic_config(override=True), level="intuitive",
+                custom_prompt=command_prompt("make it formal", "en"), prompt_language="en",
+            )
+            assert controller.request_automatic("text", "intuitive", "ollama", config=config)
+        qtbot.wait(400)
+        assert controller.busy is True
+        assert provider.closed == 0
+        provider.release.set()
+        qtbot.waitUntil(lambda: not controller.busy, timeout=2000)
+        assert seen["failed"] == []
+        assert len(seen["preview" if kind == "manual" else "ready"]) == 1
+
+    def test_a_model_that_must_load_gets_the_longer_limit(
+        self, qapp, tmp_path, qtbot, monkeypatch
+    ) -> None:
+        self._short_limit(monkeypatch, 0.2)
+        provider = SlowProvider(loading=True)
+        controller, _, seen = self._controller(tmp_path, [provider])
+        assert controller.request_automatic("text", "grammar")
+        qtbot.wait(500)
+        assert seen["failed"] == []
+        provider.release.set()
+        qtbot.waitUntil(lambda: bool(seen["ready"]), timeout=2000)
+
+    def test_a_real_request_blocked_on_a_silent_server_ends_its_thread(
+        self, qapp, tmp_path, qtbot, monkeypatch
+    ) -> None:
+        self._short_limit(monkeypatch, 0.3)
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        held: list[socket.socket] = []
+
+        def accept() -> None:
+            with contextlib.suppress(OSError):
+                while True:
+                    held.append(server.accept()[0])
+
+        threading.Thread(target=accept, daemon=True).start()
+        provider = OllamaProofreader(
+            model="m", base_url=f"http://127.0.0.1:{server.getsockname()[1]}")
+        monkeypatch.setattr(provider, "needs_model_load", lambda: False)
+        controller, _, seen = self._controller(tmp_path, [provider])
+        workers = lambda: [t for t in threading.enumerate() if t.name == "viska-proofread"]  # noqa: E731
+        before = set(workers())
+        try:
+            assert controller.request_automatic("text", "grammar")
+            started = set(workers()) - before
+            qtbot.waitUntil(lambda: bool(seen["failed"]), timeout=3000)
+            # Without the socket shutdown the read would last the full 120 s timeout.
+            qtbot.waitUntil(lambda: not any(t.is_alive() for t in started), timeout=3000)
+        finally:
+            server.close()
+            for conn in held:
+                conn.close()
+
+
+@pytest.mark.parametrize(
+    ("model", "running", "expected"),
+    [
+        ("gemma3", ["gemma3:latest"], False),
+        ("gemma4:e4b", ["gemma4:e4b"], False),
+        ("gemma4:e4b", [], True),
+        ("gemma4:e4b", ["gemma3:latest"], True),
+    ],
+)
+def test_ollama_reports_whether_the_model_must_load(model, running, expected) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/ps"
+        return httpx.Response(200, json={"models": [{"name": name} for name in running]})
+
+    provider = OllamaProofreader(model=model, transport=httpx.MockTransport(handler))
+    assert provider.needs_model_load() is expected
+    provider.close()
+
+
+def test_cloud_models_never_count_as_loading() -> None:
+    assert OllamaCloudProofreader(api_key="test").needs_model_load() is False

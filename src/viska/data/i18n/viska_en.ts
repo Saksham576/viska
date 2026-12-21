@@ -4185,6 +4185,10 @@ Technical details: %1</source>
         <source>Unknown provider.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Proofreading took too long.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>RemoteHostController</name>
