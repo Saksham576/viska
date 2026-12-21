@@ -1125,5 +1125,7 @@ def test_shipped_intuitive_prompts_are_registered_as_standard() -> None:
 
     for language in ("en", "sv"):
         assert is_standard_prompt(load_prompt("intuitive", language) + "\n")
+        # Viska Voice before 0.9.4 stored at most 4000 characters of a pasted prompt.
+        assert is_standard_prompt(load_prompt("intuitive", language)[:4000])
     assert not is_standard_prompt("Summarize the text.")
     assert not is_standard_prompt("")
