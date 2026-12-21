@@ -45,6 +45,8 @@ class ViskaDBusService(QObject):  # type: ignore[operator, unused-ignore]
         status_provider: Callable[[], str] | None = None,
         parent: QObject | None = None,
         app_probe: Any = None,
+        show_original: Callable[[], None] | None = None,
+        learn_from_selection: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._controller = controller
@@ -53,6 +55,8 @@ class ViskaDBusService(QObject):  # type: ignore[operator, unused-ignore]
         # in tests) provides toggle/startListening/stopListening.
         self._actions: Any = actions if actions is not None else controller
         self._show_settings = show_settings
+        self._show_original = show_original
+        self._learn_from_selection = learn_from_selection
         self._status_provider = status_provider
         controller.stateChanged.connect(self.StateChanged)
 
@@ -81,6 +85,16 @@ class ViskaDBusService(QObject):  # type: ignore[operator, unused-ignore]
     @Slot()
     def Command(self) -> None:
         self._actions.toggleCommand()
+
+    @Slot()
+    def Original(self) -> None:
+        if self._show_original is not None:
+            self._show_original()
+
+    @Slot()
+    def Learn(self) -> None:
+        if self._learn_from_selection is not None:
+            self._learn_from_selection()
 
     @Slot()
     def Cancel(self) -> None:

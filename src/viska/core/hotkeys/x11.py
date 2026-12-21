@@ -36,6 +36,8 @@ class X11HotkeyBackend(HotkeyBackend):
         toggle_alt_combo: str = "ctrl+alt+shift+d",
         translate_combo: str = "",
         command_combo: str = "",
+        original_combo: str = "",
+        learn_combo: str = "",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -45,10 +47,13 @@ class X11HotkeyBackend(HotkeyBackend):
         self._toggle_alt = parse_combo(toggle_alt_combo)
         self._translate = parse_combo(translate_combo) if translate_combo.strip() else None
         self._command = parse_combo(command_combo) if command_combo.strip() else None
+        self._original = parse_combo(original_combo) if original_combo.strip() else None
+        self._learn = parse_combo(learn_combo) if learn_combo.strip() else None
         self._listener: Any = None
         self._pressed_mods: set[str] = set()
         self._ptt_down = False
         self._language_down = False
+        self._one_shot_down: set[str] = set()  # keys of fired one-press actions
 
     def probe(self) -> BackendStatus:
         if session_type() not in ("x11", ""):
@@ -89,6 +94,7 @@ class X11HotkeyBackend(HotkeyBackend):
         self._pressed_mods.clear()
         self._ptt_down = False
         self._language_down = False
+        self._one_shot_down.clear()
 
     # -- pynput callbacks (listener thread; Qt signals are queued) ----------
 
@@ -108,6 +114,14 @@ class X11HotkeyBackend(HotkeyBackend):
         if name in _MODS:
             self._pressed_mods.add(name)
             return
+        for combo, signal in ((self._original, self.originalRequested),
+                              (self._learn, self.learnRequested)):
+            if (combo is not None and combo[1] and name == combo[1]
+                    and self._pressed_mods == combo[0]):
+                if name not in self._one_shot_down:  # one press, one action
+                    self._one_shot_down.add(name)
+                    signal.emit()
+                return
         # toggle-alt is checked first and matched exactly: it shares its key
         # with toggle plus one modifier (Shift), so toggle must not swallow
         # it via a loose superset match.
@@ -145,3 +159,4 @@ class X11HotkeyBackend(HotkeyBackend):
             self.pttReleased.emit()
         if name == self._language[1]:
             self._language_down = False
+        self._one_shot_down.discard(name)

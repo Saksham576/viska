@@ -24,6 +24,8 @@ class HotkeyManager(QObject):
     toggleAltRequested = Signal()
     translateRequested = Signal()
     commandRequested = Signal()
+    originalRequested = Signal()
+    learnRequested = Signal()
     languageRequested = Signal()
     pttPressed = Signal()
     pttReleased = Signal()
@@ -57,6 +59,8 @@ class HotkeyManager(QObject):
                     alt_combo=self._settings.macos_alt_hotkey_value(),
                     translate_combo=self._settings.hotkey_translate_value(),
                     command_combo=self._settings.hotkey_command_value(),
+                    original_combo=self._settings.hotkey_original_value(),
+                    learn_combo=self._settings.hotkey_learn_value(),
                     language_combo=self._settings.macos_language_hotkey_value(),
                     double_tap_enabled=self._settings.macos_double_tap_enabled_value(),
                     parent=self,
@@ -71,6 +75,8 @@ class HotkeyManager(QObject):
                     alt_combo=self._settings.hotkey_toggle_alt_value(),
                     translate_combo=self._settings.hotkey_translate_value(),
                     command_combo=self._settings.hotkey_command_value(),
+                    original_combo=self._settings.hotkey_original_value(),
+                    learn_combo=self._settings.hotkey_learn_value(),
                     language_combo=self._settings.hotkey_language_value(),
                     double_tap_enabled=self._settings.windows_double_tap_enabled_value(),
                     parent=self,
@@ -84,15 +90,20 @@ class HotkeyManager(QObject):
         toggle_alt = self._settings.hotkey_toggle_alt_value()
         translate = self._settings.hotkey_translate_value()
         command = self._settings.hotkey_command_value()
+        original = self._settings.hotkey_original_value()
+        learn = self._settings.hotkey_learn_value()
         ptt = self._settings.hotkey_ptt_value()
         language = self._settings.hotkey_language_value()
         return [
             PortalHotkeyBackend(_portal_trigger(toggle), _portal_trigger(ptt),
                                 _portal_trigger(language), _portal_trigger(toggle_alt),
                                 translate_trigger=_portal_trigger(translate),
-                                command_trigger=_portal_trigger(command), parent=self),
+                                command_trigger=_portal_trigger(command),
+                                original_trigger=_portal_trigger(original),
+                                learn_trigger=_portal_trigger(learn), parent=self),
             X11HotkeyBackend(toggle, ptt, language, toggle_alt,
-                             translate_combo=translate, command_combo=command, parent=self),
+                             translate_combo=translate, command_combo=command,
+                             original_combo=original, learn_combo=learn, parent=self),
             EvdevHotkeyBackend(self._settings.evdev_modifier_value(), parent=self),
         ]
 
@@ -102,6 +113,8 @@ class HotkeyManager(QObject):
             backend.toggleAltRequested.connect(self._forward_toggle_alt)
             backend.translateRequested.connect(self._forward_translate)
             backend.commandRequested.connect(self._forward_command)
+            backend.originalRequested.connect(self._forward_original)
+            backend.learnRequested.connect(self._forward_learn)
             backend.languageRequested.connect(self._forward_language)
             backend.pttPressed.connect(self._forward_ptt_pressed)
             # A release always passes, so muting can never leave a recording running.
@@ -134,6 +147,14 @@ class HotkeyManager(QObject):
     def _forward_command(self) -> None:
         if not self._muted:
             self.commandRequested.emit()
+
+    def _forward_original(self) -> None:
+        if not self._muted:
+            self.originalRequested.emit()
+
+    def _forward_learn(self) -> None:
+        if not self._muted:
+            self.learnRequested.emit()
 
     def _forward_language(self) -> None:
         if not self._muted:

@@ -166,6 +166,8 @@ class ViskaShell:
         self.hotkeys.toggleAltRequested.connect(self.dictation.toggleAlternate)
         self.hotkeys.translateRequested.connect(self.dictation.toggleTranslate)
         self.hotkeys.commandRequested.connect(self.dictation.toggleCommand)
+        self.hotkeys.originalRequested.connect(self.showOriginal)
+        self.hotkeys.learnRequested.connect(self.learnFromSelection)
         self.hotkeys.languageRequested.connect(self.languages.cycle)
         self.hotkeys.pttPressed.connect(self.dictation.startListening)
         self.hotkeys.pttReleased.connect(self.dictation.stopListening)
@@ -178,6 +180,8 @@ class ViskaShell:
         self.settings.hotkeyToggleAltChanged.connect(lambda _c: self.hotkeys.restart())
         self.settings.hotkeyTranslateChanged.connect(lambda _c: self.hotkeys.restart())
         self.settings.hotkeyCommandChanged.connect(lambda _c: self.hotkeys.restart())
+        self.settings.hotkeyOriginalChanged.connect(lambda _c: self.hotkeys.restart())
+        self.settings.hotkeyLearnChanged.connect(lambda _c: self.hotkeys.restart())
         self.settings.hotkeyPttChanged.connect(lambda _c: self.hotkeys.restart())
         self.settings.hotkeyLanguageChanged.connect(lambda _c: self.hotkeys.restart())
         self.settings.macosDoubleTapEnabledChanged.connect(lambda _on: self.hotkeys.restart())
@@ -296,6 +300,8 @@ class ViskaShell:
                 parent=app,
             )
             self.tray.showWindowRequested.connect(self.focusWindow)
+            self.tray.originalRequested.connect(self.showOriginal)
+            self.tray.learnRequested.connect(self.learnFromSelection)
             self.tray.quitRequested.connect(app.quit)
             self.tray.show()
         # With a tray the window closes to the tray; without one, closing quits.
@@ -313,6 +319,8 @@ class ViskaShell:
                 self.controller,
                 actions=self.dictation,
                 show_settings=self.focusWindow,
+                show_original=self.showOriginal,
+                learn_from_selection=self.learnFromSelection,
                 status_provider=self.statusJson,
                 app_probe=self.dictation.app_probe,
                 parent=app,
@@ -482,12 +490,39 @@ class ViskaShell:
             self.dictation.toggleTranslate()
         elif verb == "command":
             self.dictation.toggleCommand()
+        elif verb == "original":
+            self.showOriginal()
+        elif verb == "learn":
+            self.learnFromSelection()
         elif verb == "start":
             self.dictation.startListening()
         elif verb == "stop":
             self.dictation.stopListening()
         elif verb == "cancel":
             self.dictation.cancel()
+
+    def showOriginal(self) -> None:
+        """Copy the latest dictation as it was before proofreading.
+
+        Only notifies: the window is never brought forward, so the user can paste
+        where they are."""
+        if self._shutdown_started:
+            return
+        title = QCoreApplication.translate("Shell", "What you said")
+        if self.finalization.restoreOriginal():
+            message = QCoreApplication.translate(
+                "Shell", "The text from before proofreading is on the clipboard."
+            )
+        else:
+            message = QCoreApplication.translate(
+                "Shell", "There is no earlier version of the latest dictation."
+            )
+        self._notify(title, message)
+
+    def learnFromSelection(self) -> None:
+        learning = getattr(self, "learning", None)
+        if learning is not None and not self._shutdown_started:
+            learning.learnFromSelection()
 
     def _teardown_partial(self) -> None:
         """Stop only resources created before a failed shell construction."""

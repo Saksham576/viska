@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QObject, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QMetaMethod, QObject, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -77,6 +77,9 @@ class TrayIcon(QSystemTrayIcon):
 
     showWindowRequested = Signal()
     quitRequested = Signal()
+    # Shown in the menu only once the app shell has connected them.
+    originalRequested = Signal()
+    learnRequested = Signal()
 
     def __init__(
         self,
@@ -116,6 +119,14 @@ class TrayIcon(QSystemTrayIcon):
         self._command_action.triggered.connect(self._toggle_command)
         self._command_action.setVisible(hasattr(self._actions, "toggleCommand"))
         menu.addAction(self._command_action)
+        self._original_action = QAction(menu)
+        self._original_action.triggered.connect(self.originalRequested)
+        self._original_action.setVisible(False)
+        menu.addAction(self._original_action)
+        self._learn_action = QAction(menu)
+        self._learn_action.triggered.connect(self.learnRequested)
+        self._learn_action.setVisible(False)
+        menu.addAction(self._learn_action)
         self._language_action = QAction(menu)
         self._language_action.triggered.connect(self._toggle_language)
         self._language_action.setVisible(settings is not None)
@@ -174,11 +185,22 @@ class TrayIcon(QSystemTrayIcon):
         self.activated.connect(self._on_activated)
         self.retranslate()
 
+    def connectNotify(self, signal: QMetaMethod) -> None:  # noqa: N802
+        name = bytes(signal.name().data())
+        action_name = {b"originalRequested": "_original_action",
+                       b"learnRequested": "_learn_action"}.get(name)
+        # Qt may report connections before __init__ has built the menu.
+        action = getattr(self, action_name, None) if action_name else None
+        if action is not None:
+            action.setVisible(True)
+
     def retranslate(self) -> None:
         """Re-fetch every visible string; called after a language switch."""
         self._show_action.setText(self.tr("Show window"))
         self._quit_action.setText(self.tr("Quit"))
         self._support_action.setText(self.tr("Support the developer…"))
+        self._original_action.setText(self.tr("Copy what I said"))
+        self._learn_action.setText(self.tr("Learn from selected text…"))
         self._sync()
 
     def _open_support_page(self) -> None:

@@ -26,6 +26,8 @@ LANGUAGE_ID = "switch-language"
 TOGGLE_ALT_ID = "toggle-dictation-alt"
 TRANSLATE_ID = "translate"
 COMMAND_ID = "command"
+ORIGINAL_ID = "original"
+LEARN_ID = "learn"
 CLI_HINT = "Bind a system shortcut to `viska --toggle` as a fallback."
 
 
@@ -55,6 +57,8 @@ class PortalHotkeyBackend(HotkeyBackend):
         toggle_alt_trigger: str = "CTRL+ALT+SHIFT+d",
         translate_trigger: str = "",
         command_trigger: str = "",
+        original_trigger: str = "",
+        learn_trigger: str = "",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -64,6 +68,8 @@ class PortalHotkeyBackend(HotkeyBackend):
         self._toggle_alt_trigger = toggle_alt_trigger
         self._translate_trigger = translate_trigger
         self._command_trigger = command_trigger
+        self._original_trigger = original_trigger
+        self._learn_trigger = learn_trigger
         self._session_handle: str | None = None
         self._listener_thread: threading.Thread | None = None
         self._stop_listener = threading.Event()
@@ -118,6 +124,14 @@ class PortalHotkeyBackend(HotkeyBackend):
         if self._command_trigger:
             shortcuts.append(
                 (COMMAND_ID, self.tr("Rewrite selection"), self._command_trigger)
+            )
+        if self._original_trigger:
+            shortcuts.append(
+                (ORIGINAL_ID, self.tr("Copy what I said"), self._original_trigger)
+            )
+        if self._learn_trigger:
+            shortcuts.append(
+                (LEARN_ID, self.tr("Learn from selected text"), self._learn_trigger)
             )
         entries = [(identifier, {"description": ("s", description),
                                  "preferred_trigger": ("s", trigger)})
@@ -278,6 +292,10 @@ class PortalHotkeyBackend(HotkeyBackend):
                     self.translateRequested.emit()
                 elif value == COMMAND_ID:
                     self.commandRequested.emit()
+                elif value == ORIGINAL_ID:
+                    self.originalRequested.emit()
+                elif value == LEARN_ID:
+                    self.learnRequested.emit()
             elif member == "Deactivated" and value == PTT_ID:
                 self.pttReleased.emit()
 

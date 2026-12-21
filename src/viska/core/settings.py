@@ -57,7 +57,7 @@ WINDOW_DIMENSION_MAX = 7680
 class Settings:
     """Everything Viska persists between runs. One field per setting."""
 
-    schema_version: int = 27
+    schema_version: int = 28
     language: str = "system"  # UI language: one of UI_LANGUAGES
     theme: str = "system"  # one of THEMES
     audio_device: str = "default"  # input device name, "default" = system default
@@ -88,6 +88,8 @@ class Settings:
     hotkey_toggle_alt: str = "ctrl+alt+shift+d"  # record with the opposite proofread choice
     hotkey_translate: str = ""  # empty means no translate shortcut
     hotkey_command: str = ""  # empty means no rewrite shortcut
+    hotkey_original: str = ""  # empty means no "copy what I said" shortcut
+    hotkey_learn: str = ""  # empty means no "learn from selected text" shortcut
     translate_to: str = "en"
     hotkey_ptt: str = "ctrl+shift+space"
     hotkey_language: str = "ctrl+alt+shift+l"
@@ -284,6 +286,8 @@ def _coerced(raw: dict[str, object]) -> Settings:
     settings.post_command = settings.post_command[:500]
     settings.hotkey_translate = settings.hotkey_translate.strip()
     settings.hotkey_command = settings.hotkey_command.strip()
+    settings.hotkey_original = settings.hotkey_original.strip()
+    settings.hotkey_learn = settings.hotkey_learn.strip()
     settings.translate_to = normalize_translation_language(settings.translate_to)
     if settings.theme not in THEMES:
         settings.theme = defaults.theme
@@ -436,6 +440,7 @@ def _coerced(raw: dict[str, object]) -> Settings:
         settings.proofread_custom_prompt = ""
         settings.proofread_level = "intuitive"
     # 26 (0.9.0) added host_lan_* and remote_host_pin; older files take their defaults.
+    # 28 (0.9.9) added hotkey_original and hotkey_learn; both start unbound.
     # New fields use dataclass defaults for older files.
     settings.schema_version = defaults.schema_version
     return settings
@@ -516,6 +521,8 @@ class SettingsService(QObject):
     hotkeyToggleAltChanged = Signal(str)
     hotkeyTranslateChanged = Signal(str)
     hotkeyCommandChanged = Signal(str)
+    hotkeyOriginalChanged = Signal(str)
+    hotkeyLearnChanged = Signal(str)
     translateToChanged = Signal(str)
     hotkeyPttChanged = Signal(str)
     evdevModifierChanged = Signal(str)
@@ -644,6 +651,12 @@ class SettingsService(QObject):
 
     def hotkey_command_value(self) -> str:
         return self._settings.hotkey_command
+
+    def hotkey_original_value(self) -> str:
+        return self._settings.hotkey_original
+
+    def hotkey_learn_value(self) -> str:
+        return self._settings.hotkey_learn
 
     def translate_to_value(self) -> str:
         return self._settings.translate_to
@@ -1078,11 +1091,15 @@ class SettingsService(QObject):
         platform = "macos" if sys.platform == "darwin" else (
             "windows" if sys.platform == "win32" else "linux"
         )
+        # The optional shortcuts are checked against everything, the older ones
+        # only against the optional ones.
+        optional = ("hotkey_command", "hotkey_original", "hotkey_learn")
         fields_to_check = (
             "hotkey_toggle", "hotkey_toggle_alt", "hotkey_translate",
-            "hotkey_command", "hotkey_ptt", "hotkey_language",
+            "hotkey_ptt", "hotkey_language",
             "macos_fallback_hotkey", "macos_alt_hotkey", "macos_language_hotkey",
-        ) if field_name == "hotkey_command" else ("hotkey_command",)
+            *optional,
+        ) if field_name in optional else optional
         for other in fields_to_check:
             if other == field_name:
                 continue
@@ -1099,9 +1116,26 @@ class SettingsService(QObject):
         def setter(self: SettingsService, value: str) -> None:
             if value == getattr(self._settings, field_name):
                 return
-            if field_name.startswith(("hotkey_", "macos_")) and (
-                field_name == "hotkey_command" or self._settings.hotkey_command
-            ) and self._shortcut_conflicts(value, field_name):
+            if (field_name.startswith(("hotkey_", "macos_"))
+                    and self._shortcut_conflicts(value, field_name)):
+                return
+            setattr(self._settings, field_name, value)
+            self.save()
+            getattr(self, signal_attr).emit(value)
+
+        return getter, setter
+
+    def _make_optional_hotkey(field_name: str, signal_attr: str):  # type: ignore[misc]  # noqa: N805
+        """A shortcut that may be left empty: stripped, and never a duplicate."""
+
+        def getter(self: SettingsService) -> str:
+            return getattr(self._settings, field_name)
+
+        def setter(self: SettingsService, value: str) -> None:
+            value = value.strip()
+            if value == getattr(self._settings, field_name):
+                return
+            if self._shortcut_conflicts(value, field_name):
                 return
             setattr(self._settings, field_name, value)
             self.save()
@@ -1168,25 +1202,21 @@ class SettingsService(QObject):
     def _set_hotkey_translate(self, value: str) -> None:
         value = value.strip()
         if value != self._settings.hotkey_translate:
-            if self._settings.hotkey_command and self._shortcut_conflicts(
-                value, "hotkey_translate"
-            ):
+            if self._shortcut_conflicts(value, "hotkey_translate"):
                 return
             self._settings.hotkey_translate = value
             self.save()
             self.hotkeyTranslateChanged.emit(value)
 
-    def _get_hotkey_command(self) -> str:
-        return self._settings.hotkey_command
-
-    def _set_hotkey_command(self, value: str) -> None:
-        value = value.strip()
-        if value != self._settings.hotkey_command:
-            if self._shortcut_conflicts(value, "hotkey_command"):
-                return
-            self._settings.hotkey_command = value
-            self.save()
-            self.hotkeyCommandChanged.emit(value)
+    _get_hotkey_command, _set_hotkey_command = _make_optional_hotkey(
+        "hotkey_command", "hotkeyCommandChanged"
+    )
+    _get_hotkey_original, _set_hotkey_original = _make_optional_hotkey(
+        "hotkey_original", "hotkeyOriginalChanged"
+    )
+    _get_hotkey_learn, _set_hotkey_learn = _make_optional_hotkey(
+        "hotkey_learn", "hotkeyLearnChanged"
+    )
 
     def _get_translate_to(self) -> str:
         return self._settings.translate_to
@@ -1632,6 +1662,10 @@ class SettingsService(QObject):
     hotkeyCommand = Property(
         str, _get_hotkey_command, _set_hotkey_command, notify=hotkeyCommandChanged
     )
+    hotkeyOriginal = Property(
+        str, _get_hotkey_original, _set_hotkey_original, notify=hotkeyOriginalChanged
+    )
+    hotkeyLearn = Property(str, _get_hotkey_learn, _set_hotkey_learn, notify=hotkeyLearnChanged)
     translateTo = Property(str, _get_translate_to, _set_translate_to, notify=translateToChanged)
     hotkeyPtt = Property(str, _get_hotkey_ptt, _set_hotkey_ptt, notify=hotkeyPttChanged)
     hotkeyLanguage = Property(

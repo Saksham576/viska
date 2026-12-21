@@ -116,7 +116,7 @@ Standard test phrase (covers Swedish characters):
 **"Åsa äter en räksmörgås på fjärde våningen — fungerar Viska?"**
 
 ### App shell (M0)
-- [ ] CLI verbs against a running instance: `viska --toggle | --start | --stop | --settings`;
+- [ ] CLI verbs against a running instance: `viska --toggle | --start | --stop | --original | --learn | --settings`;
       D-Bus path verified with `dbus-send --session --dest=se.idealvision.viska \
       /se/idealvision/viska se.idealvision.viska.Toggle`
 - [ ] Second `viska` launch focuses the running window (no second instance)
