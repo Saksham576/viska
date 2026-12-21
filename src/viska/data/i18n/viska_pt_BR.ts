@@ -303,6 +303,10 @@ Detalhes técnicos: %1</translation>
         <source>The host could not proofread (%1). The text was inserted without proofreading.</source>
         <translation>O host não conseguiu revisar o texto (%1). O texto foi inserido sem revisão.</translation>
     </message>
+    <message>
+        <source>No speech was heard. Nothing was inserted.</source>
+        <translation>Nenhuma fala foi ouvida. Nada foi inserido.</translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>

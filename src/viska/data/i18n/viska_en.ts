@@ -301,6 +301,10 @@ Technical details: %1</source>
         <source>The host could not proofread (%1). The text was inserted without proofreading.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>No speech was heard. Nothing was inserted.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>

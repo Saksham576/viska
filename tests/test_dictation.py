@@ -1352,6 +1352,52 @@ class TestLongFormChunking:
         assert [segment.text for segment in result.segments] == ["early0", "keep0"]
 
 
+class TestNoSpeech:
+    NOTICE = "No speech was heard. Nothing was inserted."
+
+    @staticmethod
+    def _listen(svc, monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
+        monkeypatch.setattr(FakeEngine, "transcript", [])
+        notices: list[tuple[str, str]] = []
+        cues: list[str] = []
+        svc.noticeOccurred.connect(lambda *args: notices.append(args))
+        monkeypatch.setattr(svc._cues, "play", cues.append)
+        return notices, cues
+
+    @pytest.mark.parametrize("sounds", [True, False])
+    def test_empty_live_dictation_says_so(self, service, qtbot, monkeypatch, sounds) -> None:
+        svc, controller, settings = service
+        settings.soundCues = sounds
+        notices, cues = self._listen(svc, monkeypatch)
+        svc.startListening()
+        with qtbot.waitSignal(svc.deliveryAborted, timeout=5000):
+            svc.stopListening()
+        assert notices == [(self.NOTICE, "")]
+        assert cues == (["start", "stop", "error"] if sounds else [])
+        assert controller.app_state is AppState.IDLE
+
+    def test_empty_file_import_is_silent(self, service, qtbot, tmp_path, monkeypatch) -> None:
+        svc, _, settings = service
+        settings.soundCues = True
+        notices, cues = self._listen(svc, monkeypatch)
+        source = tmp_path / "talk.wav"
+        source.write_bytes(b"audio")
+        audio = np.zeros(32_000, dtype=np.float32)
+        monkeypatch.setattr(svc, "_decode_audio_file", lambda path, cancelled=None: audio)
+        with qtbot.waitSignal(svc.deliveryAborted, timeout=5000):
+            assert svc.transcribeAudioFile(str(source))
+        assert notices == []
+        assert cues == []
+
+    def test_cancelled_dictation_is_silent(self, service, qtbot, monkeypatch) -> None:
+        svc, _, _ = service
+        notices, _ = self._listen(svc, monkeypatch)
+        svc.startListening()
+        svc.cancel()
+        qtbot.wait(50)
+        assert notices == []
+
+
 class TestErrors:
     def test_engine_failure_surfaces_hint(self, service, qtbot) -> None:
         svc, controller, _ = service

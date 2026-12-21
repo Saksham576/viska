@@ -2312,6 +2312,11 @@ class DictationService(QObject):
         else:
             if is_live_recording and self._command_selection:
                 self.errorOccurred.emit(self.tr("Rewrite failed; nothing was changed."), "")
+            elif is_live_recording:
+                self.noticeOccurred.emit(
+                    self.tr("No speech was heard. Nothing was inserted."), "")
+                if self._settings.soundCues:
+                    self._cues.play("error")
             # A successful engine run can still produce no speech.  Its
             # captured target must never leak into the next dictation/import.
             self.deliveryAborted.emit(is_live_recording)

@@ -303,6 +303,10 @@ Teknisk information: %1</translation>
         <source>Transcription ready</source>
         <translation>Transkriptionen är klar</translation>
     </message>
+    <message>
+        <source>No speech was heard. Nothing was inserted.</source>
+        <translation>Inget tal hördes. Ingenting infogades.</translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>

@@ -236,7 +236,7 @@ class ViskaShell:
         self.remoteHost = RemoteHostController(self.settings, parent=app)
         self.languages.set_remote(self.remoteHost)
         self.remoteHost.hasTokenChanged.connect(self.dictation.remote_host_changed)
-        self.dictation.noticeOccurred.connect(self._notify)
+        self.dictation.noticeOccurred.connect(self._showNotice)
         context.setContextProperty("remoteHostController", self.remoteHost)
         self.usage = UsageController(self.settings, self.usage_tracker, parent=app)
         context.setContextProperty("usageController", self.usage)
@@ -347,6 +347,13 @@ class ViskaShell:
             return  # the user is looking at the app already
         if self.tray is not None:
             self.tray.showMessage(title, body)
+
+    def _showNotice(self, message: str, detail: str) -> None:
+        """Show a dictation notice; Windows draws no balloon for an empty body."""
+        if detail:
+            self._notify(message, detail)
+        else:
+            self._notify("Viska", message)
 
     def _onLanguageSwitched(self, code: str) -> None:
         from viska.tray import LANGUAGE_NAMES
