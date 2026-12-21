@@ -194,6 +194,7 @@ class DictationService(QObject):
     recordingProofreadChoiceChanged = Signal()  # per-recording override armed/changed at start
     lastAppIdChanged = Signal(str)  # the app the latest recording started in
     canCancelTranscriptionChanged = Signal()
+    canRetryLastRecordingChanged = Signal()
 
     _workDone = Signal(int, str, str, str, bool, str)  # job, text, error, hint, host, warning
 
@@ -294,6 +295,8 @@ class DictationService(QObject):
         self.notifier: Notifier | None = None
         self._workDone.connect(self._on_work_done)
         controller.stateChanged.connect(lambda _state: self._refresh_can_cancel())
+        controller.stateChanged.connect(lambda _state: self.canRetryLastRecordingChanged.emit())
+        self.latestRecordingChanged.connect(self.canRetryLastRecordingChanged)
         settings.modelIdChanged.connect(self._on_local_engine_setting_changed)
         settings.engineChanged.connect(self._on_engine_setting_changed)
         settings.activeLanguageChanged.connect(self._on_local_engine_setting_changed)
@@ -1517,6 +1520,49 @@ class DictationService(QObject):
         self._controller.startTranscribing()
         self._worker = threading.Thread(
             target=self._transcribe_file, args=(path, job), daemon=True
+        )
+        self._worker.start()
+        return True
+
+    def _get_can_retry_last_recording(self) -> bool:
+        return (
+            self._get_has_last_recording()
+            and not self._has_active_job()
+            and self._controller.app_state not in (AppState.LISTENING, AppState.TRANSCRIBING)
+        )
+
+    canRetryLastRecording = Property(
+        bool, _get_can_retry_last_recording, notify=canRetryLastRecordingChanged
+    )
+
+    @Slot(result=bool)
+    def retryLastRecording(self) -> bool:
+        """Transcribe the latest recording again with the current settings.
+
+        The result is delivered like a file import: to Viska's editor and the clipboard,
+        never pasted into another application.
+        """
+        if self._reject_if_busy():
+            return False
+        if not self._get_has_last_recording():
+            self.errorOccurred.emit(self.tr("No recording available"), "")
+            return False
+        engine_id = self._settings.engine_value()
+        model = self._job_model(engine_id)
+        if engine_id == "local" and model is None:
+            self._controller.fail()
+            self.errorOccurred.emit(
+                self.tr("No speech model installed"),
+                self.tr("Run the setup guide or download a model first."),
+            )
+            return False
+        job = self._begin_job(False, engine_id, model)
+        if job is None:
+            return False
+        self._controller.startTranscribing()
+        # The buffer is never written to after capture; a new recording replaces it.
+        self._worker = threading.Thread(
+            target=self._transcribe, args=(self._last_recording, job), daemon=True
         )
         self._worker.start()
         return True

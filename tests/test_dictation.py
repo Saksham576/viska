@@ -1398,6 +1398,59 @@ class TestNoSpeech:
         assert notices == []
 
 
+class TestRetryLastRecording:
+    def test_retry_delivers_like_a_file_import(self, service, qtbot, monkeypatch) -> None:
+        svc, controller, _ = service
+        assert svc.canRetryLastRecording is False
+        FakeEngine.fail_with = EngineUnavailable("broken")
+        svc.startListening()
+        assert svc.canRetryLastRecording is False
+        with qtbot.waitSignal(svc.errorOccurred, timeout=5000):
+            svc.stopListening()
+        assert controller.app_state is AppState.ERROR
+        assert svc.canRetryLastRecording is True
+
+        FakeEngine.fail_with = None
+        delivered: list[tuple] = []
+        captured: list[bool] = []
+        changes: list[bool] = []
+        svc.finalTextForDelivery.connect(lambda *args: delivered.append(args))
+        svc.preparingDelivery.connect(lambda: captured.append(True))
+        svc.canRetryLastRecordingChanged.connect(
+            lambda: changes.append(svc.canRetryLastRecording))
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            assert svc.retryLastRecording() is True
+        qtbot.waitUntil(lambda: len(delivered) == 1, timeout=5000)
+        assert delivered[0][:2] == ("Hej världen", False)  # not a live recording
+        assert captured == []  # no paste target was captured
+        assert changes == [False, True]
+        assert controller.app_state is AppState.IDLE
+
+    def test_retry_uses_the_current_language(self, service, qtbot) -> None:
+        svc, _, settings = service
+        settings.languageHint = "sv"
+        svc.startListening()
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.stopListening()
+        settings.languageHint = "en"
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.retryLastRecording()
+        assert FakeEngine.instances[-1].language == "en"
+
+    def test_retry_is_refused_while_busy_or_without_a_recording(self, service, qtbot) -> None:
+        svc, controller, _ = service
+        errors: list[str] = []
+        svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+        assert svc.retryLastRecording() is False
+        svc.startListening()
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.stopListening()
+        svc.startListening()
+        assert svc.retryLastRecording() is False
+        assert controller.app_state is AppState.LISTENING
+        assert errors == ["No recording available", "Viska is busy"]
+
+
 class TestErrors:
     def test_engine_failure_surfaces_hint(self, service, qtbot) -> None:
         svc, controller, _ = service
