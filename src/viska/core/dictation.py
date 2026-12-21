@@ -1409,13 +1409,23 @@ class DictationService(QObject):
                     self.partialText.emit(strip_non_speech(text))
                 self._record_usage(lease.engine, job.model, audio)
                 self._workDone.emit(job.id, strip_non_speech(text), "", "", False, "")
-        except Exception as exc:
+        except _TranscriptionTimedOut as exc:
+            # No second attempt: the hung worker still holds the engine.
             if self._is_active_job(job):
-                if isinstance(exc, _TranscriptionTimedOut) and self._last_recording is None:
+                if self._last_recording is None:
                     # Normally stopListening kept it already; Save latest recording uses it.
                     self._last_recording = audio.copy()
                     self.latestRecordingChanged.emit()
-                self._workDone.emit(job.id, "", str(exc), getattr(exc, "hint", ""), False, "")
+                self._workDone.emit(job.id, "", str(exc), exc.hint, False, "")
+        except Exception as exc:
+            if self._is_active_job(job):
+                # One piece failed; the whole recording is still here, so do it in one pass.
+                # _transcribe delivers the result, or the error if that fails too.
+                log.warning("progressive_failed_using_whole_recording job=%d error=%s",
+                            job.id, type(exc).__name__)
+                self._reported_languages.pop(job.id, None)
+                self._abandon_progressive(only=job)
+                self._transcribe(audio, job)
         finally:
             self._abandon_progressive(only=job)
 

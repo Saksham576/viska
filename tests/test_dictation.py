@@ -471,6 +471,69 @@ def test_progressive_cancel_of_the_final_job_does_not_disturb_the_next_recording
     assert finals == ["Hej världen Hej världen"]
 
 
+@pytest.mark.parametrize(
+    "failing_calls", [{1}, {2}], ids=["piece_while_recording", "tail_after_stop"]
+)
+def test_progressive_piece_failure_transcribes_the_whole_recording_once(
+    service, qtbot, monkeypatch, failing_calls
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    monkeypatch.setattr(dictation_mod, "ProgressiveSegmenter",
+                        lambda: ProgressiveSegmenter(FakeEdgeVad()))
+    calls: list[int] = []
+
+    def flaky(self, audio, language=None, on_segment=None):
+        calls.append(int(audio.size))
+        if len(calls) in failing_calls:
+            raise RuntimeError("decoder broke")
+        return TranscribeResult(segments=[Segment(f"pass{len(calls)}", 0, 500)])
+
+    monkeypatch.setattr(FakeEngine, "transcribe", flaky)
+    svc._recorder.utterance = np.full(40 * 16_000, 0.2, dtype=np.float32)
+    finals: list[str] = []
+    errors: list[str] = []
+    svc.finalText.connect(finals.append)
+    svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+    _record_past_first_cut(svc)
+    qtbot.waitUntil(lambda: len(calls) >= 1, timeout=5000)
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert calls[-1] == 40 * 16_000  # the reserve pass got all of the audio
+    assert finals == [f"pass{len(calls)}"]
+    assert errors == []
+    assert controller.app_state is AppState.IDLE
+
+
+def test_progressive_failure_shows_one_error_when_the_reserve_fails_too(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    monkeypatch.setattr(dictation_mod, "ProgressiveSegmenter",
+                        lambda: ProgressiveSegmenter(FakeEdgeVad()))
+
+    def broken(self, audio, language=None, on_segment=None):
+        raise RuntimeError("decoder broke")
+
+    monkeypatch.setattr(FakeEngine, "transcribe", broken)
+    svc._recorder.utterance = np.full(40 * 16_000, 0.2, dtype=np.float32)
+    finals: list[str] = []
+    errors: list[str] = []
+    svc.finalText.connect(finals.append)
+    svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+    _record_past_first_cut(svc)
+    with qtbot.waitSignal(svc.errorOccurred, timeout=5000):
+        svc.stopListening()
+    qtbot.wait(100)
+    assert errors == ["decoder broke"]
+    assert finals == []
+    assert controller.app_state is AppState.ERROR
+    assert svc.hasLastRecording
+
+
 def test_progressive_pieces_without_speech_never_reach_the_model(service, monkeypatch) -> None:
     import viska.core.vad as vad_mod
 
