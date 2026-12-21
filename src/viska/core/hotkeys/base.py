@@ -42,6 +42,8 @@ class HotkeyBackend(QObject):
     toggleAltRequested = Signal()  # record with the opposite of the auto-proofread switch
     commandRequested = Signal()
     translateRequested = Signal()  # record, then translate the text
+    originalRequested = Signal()  # copy the text as it was before proofreading
+    learnRequested = Signal()  # learn names from the corrected selection
     languageRequested = Signal()
     pttPressed = Signal()
     pttReleased = Signal()

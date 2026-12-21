@@ -296,6 +296,8 @@ class MacOSHotkeyBackend(HotkeyBackend):
         language_combo: str = "ctrl+alt+shift+l",
         translate_combo: str = "",
         command_combo: str = "",
+        original_combo: str = "",
+        learn_combo: str = "",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -305,11 +307,15 @@ class MacOSHotkeyBackend(HotkeyBackend):
         self._language_combo = language_combo
         self._translate_combo = translate_combo
         self._command_combo = command_combo
+        self._original_combo = original_combo
+        self._learn_combo = learn_combo
         self._detector = _MacOSGestureDetector(fallback_combo, double_tap_enabled)
         self._alt_detector = _MacOSComboDetector(alt_combo)
         self._language_detector = _MacOSComboDetector(language_combo)
         self._translate_detector = _MacOSComboDetector(translate_combo)
         self._command_detector = _MacOSComboDetector(command_combo)
+        self._original_detector = _MacOSComboDetector(original_combo)
+        self._learn_detector = _MacOSComboDetector(learn_combo)
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -338,6 +344,14 @@ class MacOSHotkeyBackend(HotkeyBackend):
         elif self._command_combo.strip() and _parse_fallback_combo(self._command_combo) is None:
             status = BackendStatus(
                 "unavailable", f"unsupported command combo: {self._command_combo}"
+            )
+        elif self._original_combo.strip() and _parse_fallback_combo(self._original_combo) is None:
+            status = BackendStatus(
+                "unavailable", f"unsupported original combo: {self._original_combo}"
+            )
+        elif self._learn_combo.strip() and _parse_fallback_combo(self._learn_combo) is None:
+            status = BackendStatus(
+                "unavailable", f"unsupported learn combo: {self._learn_combo}"
             )
         elif _parse_fallback_combo(self._language_combo) is None:
             status = BackendStatus(
@@ -413,6 +427,8 @@ class MacOSHotkeyBackend(HotkeyBackend):
             self._language_detector = _MacOSComboDetector(self._language_combo)
             self._translate_detector = _MacOSComboDetector(self._translate_combo)
             self._command_detector = _MacOSComboDetector(self._command_combo)
+            self._original_detector = _MacOSComboDetector(self._original_combo)
+            self._learn_detector = _MacOSComboDetector(self._learn_combo)
             self._thread = threading.Thread(
                 target=self._run_event_loop,
                 name="viska-macos-hotkeys",
@@ -461,6 +477,10 @@ class MacOSHotkeyBackend(HotkeyBackend):
             self.translateRequested.emit()
         if self._command_detector.feed(event_type, keycode, flags):
             self.commandRequested.emit()
+        if self._original_detector.feed(event_type, keycode, flags):
+            self.originalRequested.emit()
+        if self._learn_detector.feed(event_type, keycode, flags):
+            self.learnRequested.emit()
 
     # -- Quartz callback and its dedicated CFRunLoop ----------------------
 
@@ -483,6 +503,8 @@ class MacOSHotkeyBackend(HotkeyBackend):
                 self._language_detector = _MacOSComboDetector(self._language_combo)
                 self._translate_detector = _MacOSComboDetector(self._translate_combo)
                 self._command_detector = _MacOSComboDetector(self._command_combo)
+                self._original_detector = _MacOSComboDetector(self._original_combo)
+                self._learn_detector = _MacOSComboDetector(self._learn_combo)
                 if not self._stop_event.is_set() and self._tap is not None:
                     try:
                         quartz.CGEventTapEnable(self._tap, True)

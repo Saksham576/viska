@@ -228,7 +228,7 @@ class TestSignals:
 
 
 def test_schema_version_is_pinned() -> None:
-    assert Settings().schema_version == 27
+    assert Settings().schema_version == 28
 
 
 def test_stt_device_accepts_platform_accelerators(qapp, tmp_path) -> None:
@@ -533,7 +533,7 @@ def test_app_modes_validate_and_persist(qapp, tmp_path) -> None:
         {"app": "SLACK", "style": "email", "prompt": "x" * 4000},
         {"app": "bad", "style": "chat", "prompt": ""},
     ]
-    assert Settings().schema_version == 27
+    assert Settings().schema_version == 28
     settings.app_modes_value()[0]["app"] = "changed"
     assert settings.app_modes_value()[0]["app"] == "SLACK"
 

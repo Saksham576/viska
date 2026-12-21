@@ -69,7 +69,7 @@ class TestValidation:
 
     def test_default_is_empty_and_the_schema_is_unchanged(self) -> None:
         assert Settings().proofread_openrouter_provider == ""
-        assert Settings().schema_version == 27
+        assert Settings().schema_version == 28
 
     def test_loading_drops_invalid_values(self) -> None:
         assert _coerced({"proofread_openrouter_provider": "river"}
