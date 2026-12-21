@@ -1278,30 +1278,37 @@ class TestAutomaticTimeout:
     def test_a_real_request_blocked_on_a_silent_server_ends_its_thread(
         self, qapp, tmp_path, qtbot, monkeypatch
     ) -> None:
-        self._short_limit(monkeypatch, 0.3)
         server = socket.socket()
         server.bind(("127.0.0.1", 0))
         server.listen()
         held: list[socket.socket] = []
+        received = threading.Event()
 
-        def accept() -> None:
+        def serve() -> None:  # read the request, never answer
             with contextlib.suppress(OSError):
-                while True:
-                    held.append(server.accept()[0])
+                held.append(server.accept()[0])
+                if held[0].recv(65536):
+                    received.set()
 
-        threading.Thread(target=accept, daemon=True).start()
+        threading.Thread(target=serve, daemon=True).start()
         provider = OllamaProofreader(
             model="m", base_url=f"http://127.0.0.1:{server.getsockname()[1]}")
         monkeypatch.setattr(provider, "needs_model_load", lambda: False)
         controller, _, seen = self._controller(tmp_path, [provider])
-        workers = lambda: [t for t in threading.enumerate() if t.name == "viska-proofread"]  # noqa: E731
-        before = set(workers())
+
+        def workers() -> set[threading.Thread]:
+            return {t for t in threading.enumerate() if t.name == "viska-proofread"}
+
+        before = workers()
         try:
             assert controller.request_automatic("text", "grammar")
-            started = set(workers()) - before
-            qtbot.waitUntil(lambda: bool(seen["failed"]), timeout=3000)
+            started = workers() - before
+            qtbot.waitUntil(received.is_set, timeout=3000)
+            controller._on_deadline()  # only once the worker is waiting for the answer
+            assert len(seen["failed"]) == 1
             # Without the socket shutdown the read would last the full 120 s timeout.
             qtbot.waitUntil(lambda: not any(t.is_alive() for t in started), timeout=3000)
+            assert provider._client is None  # the worker closed it on the way out
         finally:
             server.close()
             for conn in held:
