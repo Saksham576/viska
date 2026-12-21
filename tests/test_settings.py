@@ -571,3 +571,18 @@ def test_transcribe_while_speaking_becomes_the_default_once(qapp, tmp_path) -> N
     # Turning it off afterwards sticks: the migration runs only for older files.
     path.write_text(json.dumps({"schema_version": 25, "progressive_transcription": False}))
     assert not SettingsService(path).progressive_transcription_value()
+
+
+def test_a_saved_copy_of_the_standard_prompt_follows_the_current_one(tmp_path) -> None:
+    from viska.core.proofread.base import load_prompt
+
+    path = tmp_path / "config.json"
+    for prompt, level, kept in (
+        (load_prompt("intuitive", "sv") + "\n", "grammar", ""),
+        ("Summarize the text.", "grammar", "Summarize the text."),
+    ):
+        path.write_text(json.dumps({"schema_version": 27, "proofread_level": level,
+                                    "proofread_custom_prompt": prompt}), encoding="utf-8")
+        service = SettingsService(path=path)
+        assert service.proofread_custom_prompt_value() == kept
+        assert service.proofread_level_value() == ("grammar" if kept else "intuitive")

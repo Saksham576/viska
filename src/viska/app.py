@@ -32,6 +32,7 @@ from viska.core.inject.backends import default_ladder_backends, set_clipboard
 from viska.core.inject.base import InjectionLadder
 from viska.core.inject.router import DeliveryContext, OutputRouter
 from viska.core.ipc import SingleInstance
+from viska.core.learning import LearningController
 from viska.core.meeting import MeetingService
 from viska.core.mictest import MicTester
 from viska.core.models.controller import ModelsController
@@ -263,6 +264,10 @@ class ViskaShell:
             )
         )
         self.finalization.originalRestoreRequested.connect(self._restoreOriginalText)
+        self.learning = LearningController(self.settings, parent=app)
+        self.finalization.finalTextWithOriginal.connect(self.learning.remember)
+        self.learning.openRequested.connect(self.focusWindow)
+        context.setContextProperty("learningController", self.learning)
         self.finalization.finalText.connect(
             lambda text: self.recentSegments.record(text, self.dictation._get_model_name())
         )

@@ -1116,3 +1116,14 @@ def test_intuitive_mode_still_tidies_ellipses_but_custom_prompt_does_not() -> No
     custom = provider.proofread("vi får väl se", "intuitive", "sv", system_override="Mine.")
     assert custom.text == "Vi får väl se..."
     provider.close()
+
+
+def test_shipped_intuitive_prompts_are_registered_as_standard() -> None:
+    # A new prompt must be added to prompts/standard.json, or copies people saved of it
+    # would stay behind when the next one ships.
+    from viska.core.proofread.base import is_standard_prompt
+
+    for language in ("en", "sv"):
+        assert is_standard_prompt(load_prompt("intuitive", language) + "\n")
+    assert not is_standard_prompt("Summarize the text.")
+    assert not is_standard_prompt("")

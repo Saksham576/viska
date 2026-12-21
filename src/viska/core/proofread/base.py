@@ -10,10 +10,12 @@ sv complete) under prompts/.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 import httpx
@@ -93,6 +95,25 @@ def load_prompt(level: str, language: str) -> str:
             hint="Reinstall Viska and try again.",
         )
     return prompt
+
+
+@lru_cache(maxsize=1)
+def _standard_prompts() -> frozenset[str]:
+    try:
+        data = json.loads((PROMPTS_DIR / "standard.json").read_text(encoding="utf-8"))
+        return frozenset(data["sha256"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return frozenset()
+
+
+def is_standard_prompt(prompt: str) -> bool:
+    """True for a copy of any Intuitive prompt Viska has shipped, current or earlier.
+
+    People paste the standard prompt into the prompt field, and the copy would then stay
+    behind when a new version improves it.
+    """
+    digest = hashlib.sha256(prompt.strip().encode("utf-8")).hexdigest()
+    return digest in _standard_prompts()
 
 
 def command_prompt(instruction: str, language: str) -> str:

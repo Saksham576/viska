@@ -23,7 +23,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from viska.core.appmodes import APP_MODE_STYLES
 from viska.core.hotkeys.shortcut_capture import same_combo
-from viska.core.proofread.base import LEGACY_LEVELS, LEVELS
+from viska.core.proofread.base import LEGACY_LEVELS, LEVELS, is_standard_prompt
 from viska.core.translate import normalize_translation_language
 from viska.host.tls import parse_pin
 
@@ -429,6 +429,12 @@ def _coerced(raw: dict[str, object]) -> Settings:
         # Kimi K3 replaced DeepSeek V4.1 Flash as the recommended Ollama Cloud model;
         # a model the user picked themselves is left alone.
         settings.proofread_model = "kimi-k3"
+    if settings.proofread_custom_prompt.strip() and is_standard_prompt(
+        settings.proofread_custom_prompt
+    ):
+        # A saved copy of the standard Intuitive prompt follows the current one instead.
+        settings.proofread_custom_prompt = ""
+        settings.proofread_level = "intuitive"
     # 26 (0.9.0) added host_lan_* and remote_host_pin; older files take their defaults.
     # New fields use dataclass defaults for older files.
     settings.schema_version = defaults.schema_version
@@ -719,6 +725,24 @@ class SettingsService(QObject):
         self._settings.replacements.append(entry)
         self.save()
         self.replacementsChanged.emit()
+        return True
+
+    def add_replacement(self, source: str, target: str) -> bool:
+        """Add a rule, or update the one that already covers the same spoken words."""
+        for index, entry in enumerate(self._settings.replacements):
+            if entry["from"].casefold() == source.strip().casefold():
+                return bool(self.setReplacement(index, source, target))
+        return bool(self.addReplacement(source, target))
+
+    def add_vocabulary_term(self, term: str) -> bool:
+        """Put a name first in the word list; False when it is there or not valid."""
+        known = {entry.casefold() for entry in self._settings.vocabulary}
+        terms = _clean_vocabulary([term, *self._settings.vocabulary])
+        if term.strip().casefold() in known or terms[:1] != [term.strip()]:
+            return False
+        self._settings.vocabulary = terms
+        self.save()
+        self.vocabularyChanged.emit()
         return True
 
     @Slot(int, str, str, result=bool)
