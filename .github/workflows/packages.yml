@@ -309,7 +309,7 @@ jobs:
           # Fail fast on launcher, argument quoting or exit-code regressions before
           # downloading Qt and compiling the native transcription runtime.
           powershell -ExecutionPolicy Bypass -File packaging/windows/test_process_helpers.ps1
-          choco install innosetup --version=6.5.4 -y --no-progress
+          choco install innosetup --version=6.5.4 --allow-downgrade -y --no-progress
       - name: Install Python dependencies
         run: |
           py -3.11 --version
