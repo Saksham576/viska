@@ -181,7 +181,8 @@ class LearningController(QObject):
                 "written": item.written,
                 "term": item.is_name and item.written.casefold() not in known,
                 "known": item.written.casefold() in known,
-                "replace": False,
+                # In the list and still misheard: only a replacement helps.
+                "replace": item.written.casefold() in known,
             }
             for item in found
         ]

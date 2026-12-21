@@ -1798,7 +1798,11 @@ ApplicationWindow {
             { id: "translate", label: qsTr("Dictate and translate"),
               combo: s ? s.hotkeyTranslate : "" },
             { id: "command", label: qsTr("Rewrite selection"),
-              combo: s ? s.hotkeyCommand : "" }
+              combo: s ? s.hotkeyCommand : "" },
+            { id: "original", label: qsTr("Show what I said"),
+              combo: s ? s.hotkeyOriginal : "" },
+            { id: "learn", label: qsTr("Learn from selected text"),
+              combo: s ? s.hotkeyLearn : "" }
         ]
         return all.filter(e => e.id !== except && (e.id !== "ptt" || root.isLinux))
     }
@@ -1814,7 +1818,11 @@ ApplicationWindow {
             { id: "translate", label: qsTr("Dictate and translate"),
               combo: s ? s.hotkeyTranslate : "" },
             { id: "command", label: qsTr("Rewrite selection"),
-              combo: s ? s.hotkeyCommand : "" }
+              combo: s ? s.hotkeyCommand : "" },
+            { id: "original", label: qsTr("Show what I said"),
+              combo: s ? s.hotkeyOriginal : "" },
+            { id: "learn", label: qsTr("Learn from selected text"),
+              combo: s ? s.hotkeyLearn : "" }
         ]
         return all.filter(e => e.id !== except)
     }
@@ -1993,6 +2001,12 @@ ApplicationWindow {
             if (s && s.hotkeyCommand.length > 0)
                 rows.push({ keys: formatCombo(s.hotkeyCommand),
                             action: qsTr("Rewrite selection") })
+            if (s && s.hotkeyOriginal.length > 0)
+                rows.push({ keys: formatCombo(s.hotkeyOriginal),
+                            action: qsTr("Show what I said") })
+            if (s && s.hotkeyLearn.length > 0)
+                rows.push({ keys: formatCombo(s.hotkeyLearn),
+                            action: qsTr("Learn from selected text") })
             return rows
         }
         rows.push(
@@ -2008,6 +2022,12 @@ ApplicationWindow {
         if (s && s.hotkeyCommand.length > 0)
             rows.push({ keys: formatCombo(s.hotkeyCommand),
                         action: qsTr("Rewrite selection") })
+        if (s && s.hotkeyOriginal.length > 0)
+            rows.push({ keys: formatCombo(s.hotkeyOriginal),
+                        action: qsTr("Show what I said") })
+        if (s && s.hotkeyLearn.length > 0)
+            rows.push({ keys: formatCombo(s.hotkeyLearn),
+                        action: qsTr("Learn from selected text") })
         if (root.isWindows && s && s.windowsDoubleTapEnabled)
             rows.push(
                 { keys: qsTr("Double-press left Ctrl"), action: qsTr("Start or stop recording") },
@@ -2230,15 +2250,17 @@ ApplicationWindow {
 
     function proofreadLevelDescription(level) {
         if (level === "intuitive")
-            return qsTr("Understands context: removes filler words, false starts and cut-off sentences, and fills in words that are clearly missing.")
+            return qsTr("Removes filler words, false starts and repetitions and sets the punctuation. Your words and your meaning stay, and what can’t be understood is left as you said it.")
         return qsTr("Fixes spelling, punctuation and grammar with minimal changes. Your wording and spoken style stay.")
     }
 
     // Opens Settings scrolled to the proofreading section (from the host dialog).
-    function openProofreadingSettings() {
+    function openProofreadingSettings() { openSettingsAt(proofreadingHeading) }
+
+    function openSettingsAt(heading) {
         settingsDialog.open()
         Qt.callLater(function() {
-            var y = proofreadingHeading.mapToItem(settingsScroll.contentItem, 0, 0).y
+            var y = heading.mapToItem(settingsScroll.contentItem, 0, 0).y
             var maxY = Math.max(0, settingsScroll.contentHeight - settingsScroll.height)
             settingsScroll.contentY = Math.max(0, Math.min(maxY, y - 12))
         })
@@ -2439,6 +2461,13 @@ ApplicationWindow {
                             }
                         }
                         MenuItem {
+                            objectName: "retryRecordingMenuItem"
+                            enabled: root.dictation !== null
+                                     && root.dictation.canRetryLastRecording === true
+                            text: qsTr("Transcribe the latest recording again")
+                            onTriggered: root.dictation.retryLastRecording()
+                        }
+                        MenuItem {
                             enabled: !root.listening && !root.transcribing
                             text: qsTr("Meeting or interview…")
                             onTriggered: meetingDialog.open()
@@ -2451,6 +2480,11 @@ ApplicationWindow {
                                     modelsController.refresh()
                                 modelsDialog.open()
                             }
+                        }
+                        MenuItem {
+                            objectName: "myWordsMenuItem"
+                            text: qsTr("My words")
+                            onTriggered: root.openSettingsAt(wordsHeading)
                         }
                         MenuItem {
                             text: qsTr("Settings")
@@ -4049,6 +4083,62 @@ ApplicationWindow {
                     }
                 }
 
+                // Two optional actions about the latest dictation: get the text from
+                // before proofreading, and learn from a correction.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Label { color: pal.textMuted; text: qsTr("Show what I said") }
+                    ShortcutField {
+                        objectName: "originalShortcut"
+                        Layout.fillWidth: true
+                        clearable: true
+                        emptyText: qsTr("No shortcut")
+                        placeholder: root.isMacOS ? "cmd+alt+shift+o" : "ctrl+alt+shift+o"
+                        combo: settingsService ? settingsService.hotkeyOriginal : ""
+                        others: root.isMacOS ? root.macShortcutList("original")
+                                             : root.linuxShortcutList("original")
+                        onComboEdited: value => {
+                            if (settingsService) settingsService.hotkeyOriginal = value
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        color: pal.textMuted
+                        text: qsTr("Puts the latest dictation on the clipboard as it was before proofreading, so you can paste it over the text. Also in the tray menu.")
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Label { color: pal.textMuted; text: qsTr("Learn from selected text") }
+                    ShortcutField {
+                        objectName: "learnShortcut"
+                        Layout.fillWidth: true
+                        clearable: true
+                        emptyText: qsTr("No shortcut")
+                        placeholder: root.isMacOS ? "cmd+alt+shift+w" : "ctrl+alt+shift+w"
+                        combo: settingsService ? settingsService.hotkeyLearn : ""
+                        others: root.isMacOS ? root.macShortcutList("learn")
+                                             : root.linuxShortcutList("learn")
+                        onComboEdited: value => {
+                            if (settingsService) settingsService.hotkeyLearn = value
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        color: pal.textMuted
+                        text: qsTr("Correct the latest dictation where it landed, select it and press the shortcut. Viska shows which names and words it can remember. Also in the tray menu.")
+                    }
+                }
+
                 // Optional action on every platform: record, then write the
                 // text in another language.
                 ColumnLayout {
@@ -4786,13 +4876,7 @@ ApplicationWindow {
                     Layout.topMargin: 7
                     font.bold: true
                     color: pal.accent
-                    text: qsTr("Words and punctuation")
-                }
-
-                Label {
-                    font.bold: true
-                    color: pal.text
-                    text: qsTr("Replacements")
+                    text: qsTr("My words")
                 }
 
                 Label {
@@ -4801,80 +4885,16 @@ ApplicationWindow {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: pal.textMuted
-                    text: qsTr("Words Viska should always write your way, for example names and product terms. Applied to every dictation.")
+                    text: qsTr("What Viska should recognize, always write your way, and do when you say it.")
                 }
 
-                ColumnLayout {
-                    objectName: "replacementList"
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Repeater {
-                        id: replacementRepeater
-                        objectName: "replacementRepeater"
-                        model: replacementRows
-                        delegate: RowLayout {
-                            id: replacementRow
-                            Layout.fillWidth: true
-                            spacing: 8
-                            function focusSource() { sourceField.forceActiveFocus() }
-
-                            InputField {
-                                id: sourceField
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                placeholderText: qsTr("Heard as")
-                                Accessible.name: qsTr("Heard as")
-                                text: model.source
-                                onEditingFinished: settingsDialog.commitReplacement(
-                                                       index, text, targetField.text)
-                                WheelHandler {
-                                    target: null
-                                    onWheel: event => {
-                                        root.scrollSettingsBy(event.pixelDelta, event.angleDelta)
-                                        event.accepted = true
-                                    }
-                                }
-                            }
-                            Label {
-                                color: pal.textMuted
-                                text: "→"
-                                Accessible.ignored: true
-                            }
-                            InputField {
-                                id: targetField
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                placeholderText: qsTr("Write as")
-                                Accessible.name: qsTr("Write as")
-                                text: model.target
-                                onEditingFinished: settingsDialog.commitReplacement(
-                                                       index, sourceField.text, text)
-                                WheelHandler {
-                                    target: null
-                                    onWheel: event => {
-                                        root.scrollSettingsBy(event.pixelDelta, event.angleDelta)
-                                        event.accepted = true
-                                    }
-                                }
-                            }
-                            KeyButton {
-                                text: qsTr("Remove")
-                                Accessible.description: sourceField.text
-                                onClicked: settingsDialog.removeReplacementRow(index)
-                            }
-                        }
-                    }
-
-                    KeyButton {
-                        objectName: "addReplacementButton"
-                        text: qsTr("Add replacement")
-                        onClicked: settingsDialog.addReplacementRow()
-                    }
+                KeyButton {
+                    objectName: "openLearnButton"
+                    text: qsTr("Learn from a correction…")
+                    onClicked: learnDialog.openForLatest()
                 }
 
                 Label {
-                    Layout.topMargin: 4
                     font.bold: true
                     color: pal.text
                     text: qsTr("Names and terms")
@@ -4967,9 +4987,101 @@ ApplicationWindow {
                     text: qsTr("With a Remote GPU, the host's speech model does not get this list yet. Replacements still apply.")
                 }
 
+                Label {
+                    Layout.topMargin: 4
+                    font.bold: true
+                    color: pal.text
+                    text: qsTr("Replacements")
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    Layout.topMargin: -8
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: pal.textMuted
+                    text: qsTr("Always write “Heard as” the way you want it. Applied to every dictation, with or without proofreading.")
+                }
+
+                ColumnLayout {
+                    objectName: "replacementList"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        id: replacementRepeater
+                        objectName: "replacementRepeater"
+                        model: replacementRows
+                        delegate: RowLayout {
+                            id: replacementRow
+                            Layout.fillWidth: true
+                            spacing: 8
+                            function focusSource() { sourceField.forceActiveFocus() }
+
+                            InputField {
+                                id: sourceField
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                placeholderText: qsTr("Heard as")
+                                Accessible.name: qsTr("Heard as")
+                                text: model.source
+                                onEditingFinished: settingsDialog.commitReplacement(
+                                                       index, text, targetField.text)
+                                WheelHandler {
+                                    target: null
+                                    onWheel: event => {
+                                        root.scrollSettingsBy(event.pixelDelta, event.angleDelta)
+                                        event.accepted = true
+                                    }
+                                }
+                            }
+                            Label {
+                                color: pal.textMuted
+                                text: "→"
+                                Accessible.ignored: true
+                            }
+                            InputField {
+                                id: targetField
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                placeholderText: qsTr("Write as")
+                                Accessible.name: qsTr("Write as")
+                                text: model.target
+                                onEditingFinished: settingsDialog.commitReplacement(
+                                                       index, sourceField.text, text)
+                                WheelHandler {
+                                    target: null
+                                    onWheel: event => {
+                                        root.scrollSettingsBy(event.pixelDelta, event.angleDelta)
+                                        event.accepted = true
+                                    }
+                                }
+                            }
+                            KeyButton {
+                                text: qsTr("Remove")
+                                Accessible.description: sourceField.text
+                                onClicked: settingsDialog.removeReplacementRow(index)
+                            }
+                        }
+                    }
+
+                    KeyButton {
+                        objectName: "addReplacementButton"
+                        text: qsTr("Add replacement")
+                        onClicked: settingsDialog.addReplacementRow()
+                    }
+                }
+
+                Label {
+                    Layout.topMargin: 4
+                    font.bold: true
+                    color: pal.text
+                    text: qsTr("Spoken commands")
+                }
+
                 Toggle {
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
+                    Layout.topMargin: -4
                     text: qsTr("Spoken punctuation")
                     checked: settingsService ? settingsService.spokenPunctuation : false
                     onToggled: if (settingsService) settingsService.spokenPunctuation = checked
@@ -7012,6 +7124,160 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Delete all history")
                 onClicked: if (historyDialog.hc) historyDialog.hc.purge()
+            }
+        }
+    }
+
+    // What a corrected dictation can teach: names for the word list and replacements.
+    ViskaDialog {
+        id: learnDialog
+        objectName: "learnDialog"
+        width: Math.min(parent.width - 48, 600)
+        height: Math.min(parent.height - 48, 520)
+        title: qsTr("Learn from a correction")
+        standardButtons: Dialog.Close
+
+        readonly property var lc:
+            (typeof learningController !== "undefined" && learningController)
+            ? learningController : null
+        readonly property bool hasRows: lc !== null && lc.rows.length > 0
+
+        function openForLatest() {
+            if (lc) lc.reset()
+            open()
+        }
+
+        onOpened: learnArea.text = lc ? lc.latestText : ""
+        onClosed: if (lc) lc.reset()
+
+        Connections {
+            target: learnDialog.lc
+            function onOpenRequested() { learnDialog.open() }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: pal.textMuted
+                text: learnDialog.hasRows
+                      ? qsTr("Choose what Viska should remember. Nothing is saved until you click Remember.")
+                      : qsTr("Correct your latest dictation below. Viska then shows which names and words it can remember.")
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: learnDialog.lc !== null && learnDialog.lc.message.length > 0
+                wrapMode: Text.WordWrap
+                color: pal.warning
+                text: learnDialog.lc ? learnDialog.lc.message : ""
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: !learnDialog.hasRows
+                radius: 6
+                color: pal.surface
+                border.color: learnArea.activeFocus ? pal.accent : pal.border
+
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    clip: true
+                    TextArea {
+                        id: learnArea
+                        objectName: "learnArea"
+                        wrapMode: TextArea.Wrap
+                        selectByMouse: true
+                        background: null
+                        color: pal.text
+                        Accessible.name: qsTr("Your latest dictation")
+                    }
+                }
+            }
+
+            KeyButton {
+                objectName: "learnCompareButton"
+                Layout.alignment: Qt.AlignRight
+                visible: !learnDialog.hasRows
+                enabled: learnDialog.lc !== null && learnDialog.lc.latestText.length > 0
+                         && learnArea.text !== learnDialog.lc.latestText
+                text: qsTr("Show what Viska can learn")
+                onClicked: learnDialog.lc.compare(learnArea.text)
+            }
+
+            ListView {
+                id: learnList
+                objectName: "learnList"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: learnDialog.hasRows
+                clip: true
+                spacing: 10
+                model: learnDialog.lc ? learnDialog.lc.rows : []
+                ScrollBar.vertical: ViskaScrollBar { id: learnScrollBar }
+                delegate: Rectangle {
+                    id: learnRow
+                    required property var modelData
+                    required property int index
+                    width: Math.max(0, ListView.view.width - learnScrollBar.width - 6)
+                    implicitHeight: learnColumn.implicitHeight + 20
+                    radius: 8
+                    color: root.plate
+
+                    ColumnLayout {
+                        id: learnColumn
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 4
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            font.pixelSize: 15
+                            color: pal.text
+                            text: learnRow.modelData.heard + "  →  " + learnRow.modelData.written
+                        }
+                        Toggle {
+                            id: learnTerm
+                            Layout.fillWidth: true
+                            enabled: !learnRow.modelData.known
+                            text: learnRow.modelData.known
+                                  ? qsTr("Already in Names and terms")
+                                  : qsTr("Recognize “%1” as a name or term").arg(learnRow.modelData.written)
+                            checked: learnRow.modelData.term
+                        }
+                        Toggle {
+                            id: learnReplace
+                            Layout.fillWidth: true
+                            text: qsTr("Always replace “%1”").arg(learnRow.modelData.heard)
+                            checked: learnRow.modelData.replace
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Item { Layout.fillWidth: true }
+                            KeyButton {
+                                flat: true
+                                text: qsTr("Skip")
+                                Accessible.description: learnRow.modelData.written
+                                onClicked: learnDialog.lc.dismiss(learnRow.index)
+                            }
+                            KeyButton {
+                                text: qsTr("Remember")
+                                enabled: learnTerm.checked || learnReplace.checked
+                                Accessible.description: learnRow.modelData.written
+                                onClicked: learnDialog.lc.accept(
+                                               learnRow.index, learnTerm.checked, learnReplace.checked)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

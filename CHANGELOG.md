@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-21
+
+### Added
+
+- Meaning guard for Intuitive proofreading: Viska compares the proofread text with what you
+  dictated and redoes a sentence from your own words when a word was made up, two clauses were
+  glued together or a request came back as a question.
+- Learn from a correction: correct the latest dictation where it landed, select it and let
+  Viska show which names and words it can remember. Nothing is saved until you accept it.
+- Show what I said: a shortcut and a tray menu item put the latest dictation on the clipboard
+  as it was before proofreading.
+- Transcribe the latest recording again, from the menu. The recording is only kept in memory.
+- My words: names and terms, replacements and spoken commands in one place in Settings.
+
+### Changed
+
+- New Intuitive prompt in Swedish and English. It tidies the language but never guesses: what
+  cannot be understood stays as you said it, unfinished clauses are not merged with the next
+  one, and your own words are not swapped for others.
+- The word list tells the proofreading model how misheard names tend to look, so more of them
+  come out right.
+- A saved copy of an earlier standard prompt now follows the current one. Your own prompts are
+  left alone.
+- Automatic proofreading has a time limit that grows with the text; after it, the text is
+  delivered as transcribed instead of waiting for a provider that does not answer.
+
+### Fixed
+
+- Text in parentheses is no longer removed; only sound descriptions such as (applause) are.
+- When one piece of a long dictation fails, the whole recording is transcribed again instead
+  of being lost.
+- Viska says so when no speech was heard.
+- A model could stay in memory after a long recording was cancelled.
+- A long word list is no longer cut in the middle of a name, and it leaves room for the
+  context the speech model needs.
+
 ## [0.9.8] - 2026-12-14
 
 ### Added
