@@ -599,7 +599,7 @@ def test_words_section_follows_proofreading_in_settings() -> None:
     text = MAIN_QML.read_text(encoding="utf-8")
     settings = text.split("id: settingsDialog", 1)[1].split("id: modelsDialog", 1)[0]
     proofreading = settings.index('text: qsTr("Proofreading")')
-    words = settings.index('text: qsTr("Words and punctuation")')
+    words = settings.index('text: qsTr("My words")')
     setup = settings.index('text: qsTr("Setup & statistics")')
     assert proofreading < words < setup
     section = settings[words:setup]
@@ -632,7 +632,7 @@ def test_app_modes_sit_under_proofreading_and_use_the_settings_slots() -> None:
     settings = text.split("id: settingsDialog", 1)[1].split("id: modelsDialog", 1)[0]
     proofreading = settings.index('text: qsTr("Proofreading")')
     modes = settings.index('text: qsTr("App modes")')
-    words = settings.index('text: qsTr("Words and punctuation")')
+    words = settings.index('text: qsTr("My words")')
     assert proofreading < modes < words
     section = settings[modes:words]
     for needle in (
