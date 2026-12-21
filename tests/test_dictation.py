@@ -388,6 +388,89 @@ def test_progressive_cancel_stops_waiting_for_a_hung_worker(
     assert errors == []
 
 
+def _engine_refs(svc) -> int:
+    return sum(info.refs for info in svc._engines.loaded())
+
+
+def _record_past_first_cut(svc) -> None:
+    svc.startListening()
+    svc._on_frame(svc._recorder.utterance[: 35 * 16_000])
+
+
+@pytest.mark.parametrize("abort", ["cancel", "recorder_error"])
+def test_progressive_abort_after_the_first_cut_releases_the_lease(
+    service, qtbot, monkeypatch, abort
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    _, release, released = _block_progressive_engine(svc, monkeypatch)
+    release.set()
+    _record_past_first_cut(svc)
+    qtbot.waitUntil(lambda: bool(svc._progressive_parts), timeout=5000)
+    assert _engine_refs(svc) == 1
+    if abort == "cancel":
+        svc.cancel()
+    else:
+        svc._on_recorder_error("device lost")
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert len(released) == 1
+
+
+def test_progressive_cancel_with_a_busy_worker_releases_once_it_returns(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    entered, release, released = _block_progressive_engine(svc, monkeypatch)
+    finals: list[str] = []
+    svc.finalText.connect(finals.append)
+    try:
+        _record_past_first_cut(svc)
+        qtbot.waitUntil(entered.is_set, timeout=5000)
+        svc.cancel()
+        assert controller.app_state is AppState.IDLE
+        qtbot.wait(100)
+        assert released == []  # the worker is still inside the engine
+        assert _engine_refs(svc) == 1
+        # A new recording starts straight away and owns its own lease.
+        _record_past_first_cut(svc)
+    finally:
+        release.set()
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert len(released) == 2
+    assert finals == ["Hej världen Hej världen"]  # nothing from the cancelled recording
+
+
+def test_progressive_cancel_of_the_final_job_does_not_disturb_the_next_recording(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    entered, release, released = _block_progressive_engine(svc, monkeypatch)
+    finals: list[str] = []
+    svc.finalText.connect(finals.append)
+    try:
+        _record_past_first_cut(svc)
+        qtbot.waitUntil(entered.is_set, timeout=5000)
+        svc.stopListening()
+        old_final = svc._worker
+        svc.cancelTranscription()
+        _record_past_first_cut(svc)
+        assert old_final is not None
+        old_final.join(timeout=2)
+        assert svc._progressive_job is not None  # the old job left the new one alone
+    finally:
+        release.set()
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    assert finals == ["Hej världen Hej världen"]
+
+
 def test_progressive_pieces_without_speech_never_reach_the_model(service, monkeypatch) -> None:
     import viska.core.vad as vad_mod
 
