@@ -10,6 +10,7 @@ from viska.core.engines.base import (
     EngineUnavailable,
     Segment,
     TranscribeResult,
+    recognizer_prompt,
     strip_non_speech,
 )
 
@@ -214,3 +215,30 @@ class TestEdgeHallucinations:
         from viska.core.engines.base import Segment, drop_edge_hallucinations
 
         assert drop_edge_hallucinations([Segment("Thanks for watching!", 0, 900)]) == []
+
+
+class TestRecognizerPrompt:
+    TERMS = [f"term{i:02d}-" + "x" * 33 for i in range(30)]  # 40 characters each
+
+    def test_whole_terms_only_up_to_the_full_limit_without_context(self):
+        prompt = recognizer_prompt(self.TERMS)
+        assert len(prompt) <= 600
+        assert prompt.split(", ") == self.TERMS[:14]
+
+    def test_context_keeps_its_end_and_terms_stay_within_400(self):
+        context = " ".join(f"word{i}" for i in range(200))
+        prompt = recognizer_prompt(self.TERMS, context)
+        terms = ", ".join(self.TERMS[:9])
+        assert len(terms) <= 400 < len(terms) + 42
+        assert prompt.startswith(terms + ", word")
+        assert len(prompt) <= 600
+        assert prompt.endswith("word198 word199")
+        assert context.endswith(prompt[len(terms) + 2:])
+
+    def test_short_parts_are_joined_unchanged(self):
+        assert recognizer_prompt(["Viska", "KWin"], "Hej där.") == "Viska, KWin, Hej där."
+        assert recognizer_prompt([], "Hej där.") == "Hej där."
+        assert recognizer_prompt([], "") == ""
+
+    def test_a_term_that_does_not_fit_is_skipped_not_cut(self):
+        assert recognizer_prompt(["a" * 8, "b" * 20, "cc"], limit=16) == "aaaaaaaa, cc"

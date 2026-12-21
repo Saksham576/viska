@@ -64,6 +64,35 @@ def join_speech(texts: Iterable[str]) -> str:
     return strip_non_speech(" ".join(filter(None, map(strip_non_speech, texts))))
 
 
+RECOGNIZER_PROMPT_LIMIT = 600  # characters of priming text a Whisper engine gets
+_VOCABULARY_SHARE = 400  # of those, the most the user's terms take when there is context
+
+
+def recognizer_prompt(
+    vocabulary: Iterable[str], context: str = "", limit: int = RECOGNIZER_PROMPT_LIMIT
+) -> str:
+    """The text that primes Whisper: the user's terms, then the earlier text.
+
+    Terms are only included whole. With context they get at most 400 characters, so
+    that they never crowd it out; the context loses its beginning, not its end.
+    """
+    context = context.strip()
+    budget = min(limit, _VOCABULARY_SHARE) if context else limit
+    terms = ""
+    for term in vocabulary:
+        longer = f"{terms}, {term}" if terms else term
+        if len(longer) <= budget:
+            terms = longer
+    room = max(0, limit - (len(terms) + 2 if terms else 0))
+    if len(context) > room:
+        start = len(context) - room
+        tail = context[start:]
+        if start and not context[start - 1].isspace():  # do not start inside a word
+            tail = tail.partition(" ")[2] or tail
+        context = tail.strip()
+    return ", ".join(filter(None, (terms, context)))
+
+
 _EDGE_PUNCTUATION = " \t\n.,!?…:;\"'«»”“-–—"
 
 

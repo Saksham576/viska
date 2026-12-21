@@ -34,6 +34,7 @@ from viska.core.engines.base import (
     TranscribeResult,
     drop_edge_hallucinations,
     join_speech,
+    recognizer_prompt,
     strip_non_speech,
 )
 from viska.core.engines.longform import (  # noqa: F401  (re-exported for tests/scripts)
@@ -1032,8 +1033,8 @@ class DictationService(QObject):
                 with lease.inference(cancelled=cancelled):
                     if engine.id in ("fasterwhisper", "whispercpp"):
                         context = initial_prompt(previous, reset)
-                        vocabulary = ", ".join(self._settings.vocabulary_value())[:600]
-                        engine.initial_prompt = ", ".join(filter(None, (vocabulary, context)))[:600]
+                        engine.initial_prompt = recognizer_prompt(
+                            self._settings.vocabulary_value(), context)
                     result = engine.transcribe(speech, language=job.language)
                 with self._progressive_lock:
                     if cancelled() or self._progressive_job is not job:
@@ -1383,8 +1384,8 @@ class DictationService(QObject):
                         cancelled=lambda: not self._is_active_job(job)):
                     if engine.id in ("fasterwhisper", "whispercpp"):
                         context = initial_prompt(earlier, reset)
-                        vocabulary = ", ".join(self._settings.vocabulary_value())[:600]
-                        engine.initial_prompt = ", ".join(filter(None, (vocabulary, context)))[:600]
+                        engine.initial_prompt = recognizer_prompt(
+                            self._settings.vocabulary_value(), context)
                     result = engine.transcribe(tail, language=job.language,
                                                on_segment=preview if job.preview else None)
                 inference_seconds = time.perf_counter() - inference_started
@@ -2151,7 +2152,7 @@ class DictationService(QObject):
             assert lease is not None
             engine = lease.engine
             if getattr(engine, "id", "") in ("whispercpp", "fasterwhisper"):
-                engine.initial_prompt = ", ".join(self._settings.vocabulary_value())[:600]
+                engine.initial_prompt = recognizer_prompt(self._settings.vocabulary_value())
             model_load_seconds = lease.load_seconds
             engine_wait_seconds = lease.wait_seconds
             parts: list[str] = []
