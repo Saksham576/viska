@@ -1,10 +1,11 @@
 """ProofreadProvider base: levels, prompt assembly, shared HTTP plumbing.
 
 Two levels: Grammar makes minimal corrections (spelling, punctuation,
-capitalisation, grammar and obvious mis-hearings); Intuitive is context-aware
-cleanup that also removes filler words, false starts, repetitions and
-self-corrections. Temperature 0, output language = input language. Prompts
-are bundled per UI language (en is the source, sv complete) under prompts/.
+capitalisation, grammar and obvious mis-hearings); Intuitive also removes filler
+words, false starts, repetitions and self-corrections, and a guard (fidelity.py)
+redoes any sentence whose meaning the model changed. Temperature 0, output
+language = input language. Prompts are bundled per UI language (en is the source,
+sv complete) under prompts/.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import httpx
+
+from viska.core.proofread.fidelity import repair
 
 LEVELS = ("grammar", "intuitive")
 
@@ -219,8 +222,34 @@ class ProofreadProvider:
         if not cleaned:  # the model answered with nothing but echoed frame tags
             raise ProofreadError(f"{self.name}: empty response")
         if level == "intuitive" and not system_override.strip():
-            cleaned = tidy_ellipses(cleaned)
+            # Only Viska's own prompt promises to keep the meaning; a user's prompt may
+            # ask for a rewrite, a summary or a translation.
+            result, cleaned = self._keep_meaning(
+                text, tidy_ellipses(cleaned), prompt_language, vocabulary or [], result
+            )
         return replace(result, text=cleaned)
+
+    def _keep_meaning(
+        self, raw: str, text: str, language: str, terms: list[str], result: ProofreadResult
+    ) -> tuple[ProofreadResult, str]:
+        """Redo sentences whose meaning changed from the speaker's own words."""
+        spent = [result]
+
+        def punctuate(system: str, span: str) -> str:
+            answer = self._request(
+                f"{system}\n\n{load_frame(language)}", wrap_dictation(span), None
+            )
+            spent.append(answer)
+            return unwrap_dictation(answer.text)
+
+        text = repair(raw, text, punctuate, language, terms)
+        costs = [part.cost_uusd for part in spent if part.cost_uusd is not None]
+        return replace(
+            result,
+            tokens_in=sum(part.tokens_in for part in spent),
+            tokens_out=sum(part.tokens_out for part in spent),
+            cost_uusd=sum(costs) if costs else None,
+        ), text
 
     def _request(
         self, system: str, text: str, on_chunk: ChunkCallback | None
