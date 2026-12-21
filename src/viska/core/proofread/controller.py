@@ -43,16 +43,20 @@ def _abort_provider(provider: Any) -> None:
     """Give up on a request in flight so that its worker thread ends.
 
     Closing an httpx client does not wake a read blocked in another thread, so the
-    open sockets are shut down first.
+    open sockets are shut down instead and the worker then closes the provider itself.
+    Closing here as well could free the descriptor before the reader has woken up.
     """
     provider.aborted = True  # no retry, and nothing more from this request
+    woken = False
     with contextlib.suppress(Exception):
         for connection in list(provider._client._transport._pool.connections):
             with contextlib.suppress(Exception):
                 stream = connection._connection._network_stream
                 socket.socket.shutdown(stream.get_extra_info("socket"), socket.SHUT_RDWR)
-    with contextlib.suppress(Exception):
-        provider.close()
+                woken = True
+    if not woken:  # nothing to shut down: closing is all there is
+        with contextlib.suppress(Exception):
+            provider.close()
 
 
 @dataclass(frozen=True)
