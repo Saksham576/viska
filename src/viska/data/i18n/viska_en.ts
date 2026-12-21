@@ -301,6 +301,10 @@ Technical details: %1</source>
         <source>The host could not proofread (%1). The text was inserted without proofreading.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>No speech was heard. Nothing was inserted.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>
@@ -4179,6 +4183,10 @@ Technical details: %1</source>
     <message>
         <location filename="../../core/proofread/controller.py" line="295"/>
         <source>Unknown provider.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Proofreading took too long.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

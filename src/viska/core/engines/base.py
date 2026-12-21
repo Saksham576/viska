@@ -2,7 +2,8 @@
 
 Engines receive 16 kHz mono float32 audio and return cleaned segments.
 Non-speech annotations ([MUSIC], (applause), ♪ …) and whisper control
-tokens are stripped centrally so every engine behaves the same.
+tokens are stripped centrally so every engine behaves the same. Text in
+brackets that is part of what was said is kept.
 """
 
 from __future__ import annotations
@@ -10,28 +11,86 @@ from __future__ import annotations
 import json
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-_NON_SPEECH = re.compile(
+_CONTROL_TOKENS = re.compile(
     r"""
-    \[[^\]]*\]        # [MUSIC], [_BEG_], [BLANK_AUDIO]
-    | \([^)]*\)       # (applause), (skratt)
-    | <\|[^|>]*\|>    # <|nospeech|>, <|sv|> control tokens
+    <\|[^|>]*\|>      # <|nospeech|>, <|sv|> control tokens
     | [♪♫]+           # music notes
     """,
     re.VERBOSE,
 )
+# (…) or […] without nesting: a known annotation or possibly real speech.
+_BRACKETED = re.compile(r"\[[^\[\]]*\]|\([^()]*\)")
+_ANNOTATIONS = frozenset({
+    "music", "musik", "applause", "applåder", "laughter", "laughing", "skratt", "skrattar",
+    "silence", "tystnad", "noise", "brus", "blank_audio", "inaudible", "ohörbart",
+    "coughing", "hostar", "sighs", "suck", "cheering", "jubel", "foreign",
+    "speaking foreign language",
+})
+_CONTROL_SYMBOL = re.compile(r"_[a-z]+_\d*")  # [_BEG_], [_TT_123]
+
+
+def _drop_annotation(match: re.Match[str]) -> str:
+    content = " ".join(match.group()[1:-1].split()).casefold().strip(" .!?…*")
+    if content in _ANNOTATIONS or _CONTROL_SYMBOL.fullmatch(content):
+        return " "
+    return match.group()
 
 
 def strip_non_speech(text: str) -> str:
-    """Remove non-speech annotations and collapse the leftover whitespace."""
-    cleaned = _NON_SPEECH.sub(" ", text)
+    """Remove non-speech annotations and collapse the leftover whitespace.
+
+    Brackets go only when they are all there is (apart from punctuation) or when
+    they hold a known annotation: "Anna (min syster) kommer" stays as it is.
+    Call it per segment as well as on joined text, so that a segment which is
+    nothing but an unknown annotation is caught.
+    """
+    cleaned = _CONTROL_TOKENS.sub(" ", text)
+    rest, bracketed = _BRACKETED.subn(" ", cleaned)
+    if bracketed and not rest.strip(_EDGE_PUNCTUATION):
+        return ""
+    cleaned = _BRACKETED.sub(_drop_annotation, cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def join_speech(texts: Iterable[str]) -> str:
+    """Join segment texts, stripping non-speech from each one and from the whole."""
+    return strip_non_speech(" ".join(filter(None, map(strip_non_speech, texts))))
+
+
+RECOGNIZER_PROMPT_LIMIT = 600  # characters of priming text a Whisper engine gets
+_VOCABULARY_SHARE = 400  # of those, the most the user's terms take when there is context
+
+
+def recognizer_prompt(
+    vocabulary: Iterable[str], context: str = "", limit: int = RECOGNIZER_PROMPT_LIMIT
+) -> str:
+    """The text that primes Whisper: the user's terms, then the earlier text.
+
+    Terms are only included whole. With context they get at most 400 characters, so
+    that they never crowd it out; the context loses its beginning, not its end.
+    """
+    context = context.strip()
+    budget = min(limit, _VOCABULARY_SHARE) if context else limit
+    terms = ""
+    for term in vocabulary:
+        longer = f"{terms}, {term}" if terms else term
+        if len(longer) <= budget:
+            terms = longer
+    room = max(0, limit - (len(terms) + 2 if terms else 0))
+    if len(context) > room:
+        start = len(context) - room
+        tail = context[start:]
+        if start and not context[start - 1].isspace():  # do not start inside a word
+            tail = tail.partition(" ")[2] or tail
+        context = tail.strip()
+    return ", ".join(filter(None, (terms, context)))
 
 
 _EDGE_PUNCTUATION = " \t\n.,!?…:;\"'«»”“-–—"
@@ -149,7 +208,7 @@ class TranscribeResult:
     def text(self) -> str:
         if self.final_text is not None:
             return self.final_text
-        return strip_non_speech(" ".join(s.text for s in self.segments))
+        return join_speech(s.text for s in self.segments)
 
 
 class EngineUnavailable(RuntimeError):

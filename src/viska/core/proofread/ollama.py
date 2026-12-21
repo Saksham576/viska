@@ -62,6 +62,7 @@ class OllamaProofreader(ProofreadProvider):
     requires_key = False
     # Extra attempts after a transient failure before any text has streamed.
     max_retries = 0
+    aborted = False  # set when the caller has given up: no more attempts
     # Apply ``timeout`` per request, so a client whose default was changed (the
     # host shares one client) cannot loosen it.
     _pin_timeout = False
@@ -93,6 +94,23 @@ class OllamaProofreader(ProofreadProvider):
         else:
             names = cached[1]
         self.model = pick_local_model(names)
+
+    def needs_model_load(self) -> bool:
+        """True if the local server does not have the model in memory yet."""
+        if self.id != "ollama":
+            return False
+        self._select_model()
+
+        def tagged(name: str) -> str:
+            return name if ":" in name else f"{name}:latest"
+
+        try:
+            response = self.client.get(f"{self.base_url}/api/ps", timeout=2.0)
+            response.raise_for_status()
+            running = {tagged(str(entry.get("name", ""))) for entry in response.json()["models"]}
+        except Exception:
+            return False  # unknown: the ordinary limit applies
+        return tagged(self.model) not in running
 
     def _headers(self) -> dict[str, str]:
         return {}
@@ -149,7 +167,7 @@ class OllamaProofreader(ProofreadProvider):
                 raise
             except Exception as exc:
                 # Retry only while nothing has streamed, so text is never duplicated.
-                if (attempt < self.max_retries and not pieces
+                if (attempt < self.max_retries and not pieces and not self.aborted
                         and isinstance(exc, _RETRYABLE)):
                     continue
                 raise self._classify_error(exc) from exc

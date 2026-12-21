@@ -388,6 +388,152 @@ def test_progressive_cancel_stops_waiting_for_a_hung_worker(
     assert errors == []
 
 
+def _engine_refs(svc) -> int:
+    return sum(info.refs for info in svc._engines.loaded())
+
+
+def _record_past_first_cut(svc) -> None:
+    svc.startListening()
+    svc._on_frame(svc._recorder.utterance[: 35 * 16_000])
+
+
+@pytest.mark.parametrize("abort", ["cancel", "recorder_error"])
+def test_progressive_abort_after_the_first_cut_releases_the_lease(
+    service, qtbot, monkeypatch, abort
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    _, release, released = _block_progressive_engine(svc, monkeypatch)
+    release.set()
+    _record_past_first_cut(svc)
+    qtbot.waitUntil(lambda: bool(svc._progressive_parts), timeout=5000)
+    assert _engine_refs(svc) == 1
+    if abort == "cancel":
+        svc.cancel()
+    else:
+        svc._on_recorder_error("device lost")
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert len(released) == 1
+
+
+def test_progressive_cancel_with_a_busy_worker_releases_once_it_returns(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    entered, release, released = _block_progressive_engine(svc, monkeypatch)
+    finals: list[str] = []
+    svc.finalText.connect(finals.append)
+    try:
+        _record_past_first_cut(svc)
+        qtbot.waitUntil(entered.is_set, timeout=5000)
+        svc.cancel()
+        assert controller.app_state is AppState.IDLE
+        qtbot.wait(100)
+        assert released == []  # the worker is still inside the engine
+        assert _engine_refs(svc) == 1
+        # A new recording starts straight away and owns its own lease.
+        _record_past_first_cut(svc)
+    finally:
+        release.set()
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert len(released) == 2
+    assert finals == ["Hej världen Hej världen"]  # nothing from the cancelled recording
+
+
+def test_progressive_cancel_of_the_final_job_does_not_disturb_the_next_recording(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    entered, release, released = _block_progressive_engine(svc, monkeypatch)
+    finals: list[str] = []
+    svc.finalText.connect(finals.append)
+    try:
+        _record_past_first_cut(svc)
+        qtbot.waitUntil(entered.is_set, timeout=5000)
+        svc.stopListening()
+        old_final = svc._worker
+        svc.cancelTranscription()
+        _record_past_first_cut(svc)
+        assert old_final is not None
+        old_final.join(timeout=2)
+        assert svc._progressive_job is not None  # the old job left the new one alone
+    finally:
+        release.set()
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    assert finals == ["Hej världen Hej världen"]
+
+
+@pytest.mark.parametrize(
+    "failing_calls", [{1}, {2}], ids=["piece_while_recording", "tail_after_stop"]
+)
+def test_progressive_piece_failure_transcribes_the_whole_recording_once(
+    service, qtbot, monkeypatch, failing_calls
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    monkeypatch.setattr(dictation_mod, "ProgressiveSegmenter",
+                        lambda: ProgressiveSegmenter(FakeEdgeVad()))
+    calls: list[int] = []
+
+    def flaky(self, audio, language=None, on_segment=None):
+        calls.append(int(audio.size))
+        if len(calls) in failing_calls:
+            raise RuntimeError("decoder broke")
+        return TranscribeResult(segments=[Segment(f"pass{len(calls)}", 0, 500)])
+
+    monkeypatch.setattr(FakeEngine, "transcribe", flaky)
+    svc._recorder.utterance = np.full(40 * 16_000, 0.2, dtype=np.float32)
+    finals: list[str] = []
+    errors: list[str] = []
+    svc.finalText.connect(finals.append)
+    svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+    _record_past_first_cut(svc)
+    qtbot.waitUntil(lambda: len(calls) >= 1, timeout=5000)
+    with qtbot.waitSignal(svc.finalText, timeout=5000):
+        svc.stopListening()
+    qtbot.waitUntil(lambda: _engine_refs(svc) == 0, timeout=5000)
+    qtbot.wait(50)
+    assert calls[-1] == 40 * 16_000  # the reserve pass got all of the audio
+    assert finals == [f"pass{len(calls)}"]
+    assert errors == []
+    assert controller.app_state is AppState.IDLE
+
+
+def test_progressive_failure_shows_one_error_when_the_reserve_fails_too(
+    service, qtbot, monkeypatch
+) -> None:
+    svc, controller, settings = service
+    settings.progressiveTranscription = True
+    monkeypatch.setattr(dictation_mod, "ProgressiveSegmenter",
+                        lambda: ProgressiveSegmenter(FakeEdgeVad()))
+
+    def broken(self, audio, language=None, on_segment=None):
+        raise RuntimeError("decoder broke")
+
+    monkeypatch.setattr(FakeEngine, "transcribe", broken)
+    svc._recorder.utterance = np.full(40 * 16_000, 0.2, dtype=np.float32)
+    finals: list[str] = []
+    errors: list[str] = []
+    svc.finalText.connect(finals.append)
+    svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+    _record_past_first_cut(svc)
+    with qtbot.waitSignal(svc.errorOccurred, timeout=5000):
+        svc.stopListening()
+    qtbot.wait(100)
+    assert errors == ["decoder broke"]
+    assert finals == []
+    assert controller.app_state is AppState.ERROR
+    assert svc.hasLastRecording
+
+
 def test_progressive_pieces_without_speech_never_reach_the_model(service, monkeypatch) -> None:
     import viska.core.vad as vad_mod
 
@@ -1204,6 +1350,105 @@ class TestLongFormChunking:
         assert chunks == 1
         assert len(engine.calls) == 1
         assert [segment.text for segment in result.segments] == ["early0", "keep0"]
+
+
+class TestNoSpeech:
+    NOTICE = "No speech was heard. Nothing was inserted."
+
+    @staticmethod
+    def _listen(svc, monkeypatch) -> tuple[list[tuple[str, str]], list[str]]:
+        monkeypatch.setattr(FakeEngine, "transcript", [])
+        notices: list[tuple[str, str]] = []
+        cues: list[str] = []
+        svc.noticeOccurred.connect(lambda *args: notices.append(args))
+        monkeypatch.setattr(svc._cues, "play", cues.append)
+        return notices, cues
+
+    @pytest.mark.parametrize("sounds", [True, False])
+    def test_empty_live_dictation_says_so(self, service, qtbot, monkeypatch, sounds) -> None:
+        svc, controller, settings = service
+        settings.soundCues = sounds
+        notices, cues = self._listen(svc, monkeypatch)
+        svc.startListening()
+        with qtbot.waitSignal(svc.deliveryAborted, timeout=5000):
+            svc.stopListening()
+        assert notices == [(self.NOTICE, "")]
+        assert cues == (["start", "stop", "error"] if sounds else [])
+        assert controller.app_state is AppState.IDLE
+
+    def test_empty_file_import_is_silent(self, service, qtbot, tmp_path, monkeypatch) -> None:
+        svc, _, settings = service
+        settings.soundCues = True
+        notices, cues = self._listen(svc, monkeypatch)
+        source = tmp_path / "talk.wav"
+        source.write_bytes(b"audio")
+        audio = np.zeros(32_000, dtype=np.float32)
+        monkeypatch.setattr(svc, "_decode_audio_file", lambda path, cancelled=None: audio)
+        with qtbot.waitSignal(svc.deliveryAborted, timeout=5000):
+            assert svc.transcribeAudioFile(str(source))
+        assert notices == []
+        assert cues == []
+
+    def test_cancelled_dictation_is_silent(self, service, qtbot, monkeypatch) -> None:
+        svc, _, _ = service
+        notices, _ = self._listen(svc, monkeypatch)
+        svc.startListening()
+        svc.cancel()
+        qtbot.wait(50)
+        assert notices == []
+
+
+class TestRetryLastRecording:
+    def test_retry_delivers_like_a_file_import(self, service, qtbot, monkeypatch) -> None:
+        svc, controller, _ = service
+        assert svc.canRetryLastRecording is False
+        FakeEngine.fail_with = EngineUnavailable("broken")
+        svc.startListening()
+        assert svc.canRetryLastRecording is False
+        with qtbot.waitSignal(svc.errorOccurred, timeout=5000):
+            svc.stopListening()
+        assert controller.app_state is AppState.ERROR
+        assert svc.canRetryLastRecording is True
+
+        FakeEngine.fail_with = None
+        delivered: list[tuple] = []
+        captured: list[bool] = []
+        changes: list[bool] = []
+        svc.finalTextForDelivery.connect(lambda *args: delivered.append(args))
+        svc.preparingDelivery.connect(lambda: captured.append(True))
+        svc.canRetryLastRecordingChanged.connect(
+            lambda: changes.append(svc.canRetryLastRecording))
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            assert svc.retryLastRecording() is True
+        qtbot.waitUntil(lambda: len(delivered) == 1, timeout=5000)
+        assert delivered[0][:2] == ("Hej världen", False)  # not a live recording
+        assert captured == []  # no paste target was captured
+        assert changes == [False, True]
+        assert controller.app_state is AppState.IDLE
+
+    def test_retry_uses_the_current_language(self, service, qtbot) -> None:
+        svc, _, settings = service
+        settings.languageHint = "sv"
+        svc.startListening()
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.stopListening()
+        settings.languageHint = "en"
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.retryLastRecording()
+        assert FakeEngine.instances[-1].language == "en"
+
+    def test_retry_is_refused_while_busy_or_without_a_recording(self, service, qtbot) -> None:
+        svc, controller, _ = service
+        errors: list[str] = []
+        svc.errorOccurred.connect(lambda message, _hint: errors.append(message))
+        assert svc.retryLastRecording() is False
+        svc.startListening()
+        with qtbot.waitSignal(svc.finalText, timeout=5000):
+            svc.stopListening()
+        svc.startListening()
+        assert svc.retryLastRecording() is False
+        assert controller.app_state is AppState.LISTENING
+        assert errors == ["No recording available", "Viska is busy"]
 
 
 class TestErrors:

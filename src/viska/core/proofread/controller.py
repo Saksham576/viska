@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import socket
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, cast
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from viska.core import secrets
 from viska.core.proofread import (
@@ -18,10 +20,39 @@ from viska.core.proofread import (
     ZERO_RETENTION_PROVIDERS,
     provider_options,
 )
+from viska.core.proofread.base import ProofreadError, command_prompt
 from viska.core.proofread.diffview import diff_html
 from viska.core.settings import SettingsService
 
 log = logging.getLogger("viska.proofread")
+
+# An automatic request holds back the dictated text, so it gets a total time limit that
+# grows with the text. A local model that first has to be loaded gets longer.
+AUTOMATIC_TIMEOUT_BASE_SECONDS = 12.0
+AUTOMATIC_TIMEOUT_CHARS_PER_SECOND = 120
+AUTOMATIC_TIMEOUT_MAX_SECONDS = 60.0
+MODEL_LOAD_TIMEOUT_SECONDS = 90.0
+
+
+def automatic_timeout_seconds(text: str) -> float:
+    return min(AUTOMATIC_TIMEOUT_MAX_SECONDS,
+               AUTOMATIC_TIMEOUT_BASE_SECONDS + len(text) / AUTOMATIC_TIMEOUT_CHARS_PER_SECOND)
+
+
+def _abort_provider(provider: Any) -> None:
+    """Give up on a request in flight so that its worker thread ends.
+
+    Closing an httpx client does not wake a read blocked in another thread, so the
+    open sockets are shut down first.
+    """
+    provider.aborted = True  # no retry, and nothing more from this request
+    with contextlib.suppress(Exception):
+        for connection in list(provider._client._transport._pool.connections):
+            with contextlib.suppress(Exception):
+                stream = connection._connection._network_stream
+                socket.socket.shutdown(stream.get_extra_info("socket"), socket.SHUT_RDWR)
+    with contextlib.suppress(Exception):
+        provider.close()
 
 
 @dataclass(frozen=True)
@@ -48,7 +79,9 @@ class ProofreadController(QObject):
     cloudModelsReady = Signal(str, "QVariantList")  # type: ignore[arg-type]  # providerId, names
     cloudModelsFailed = Signal(str, str)  # providerId, message
 
-    _workDone = Signal(str, str, str, str, bool)  # original, corrected, error, hint, automatic
+    # request id, original, corrected, error, hint, automatic
+    _workDone = Signal(int, str, str, str, str, bool)
+    _modelLoading = Signal(int)  # request id
 
     def __init__(
         self,
@@ -65,7 +98,14 @@ class ProofreadController(QObject):
         self._factory = provider_factory
         self._busy = False
         self._closed = False
+        self._request_id = 0
+        # The time-limited request in flight: (id, original, provider, start).
+        self._limited: tuple[int, str, Any, float] | None = None
+        self._deadline = QTimer(self)
+        self._deadline.setSingleShot(True)
+        self._deadline.timeout.connect(self._on_deadline)
         self._workDone.connect(self._on_work_done)
+        self._modelLoading.connect(self._on_model_loading)
 
     def _get_busy(self) -> bool:
         return self._busy
@@ -193,6 +233,17 @@ class ProofreadController(QObject):
                 self.failed.emit(str(exc), "")
             return False
         self._set_busy(True)
+        self._request_id += 1
+        request_id = self._request_id
+        # Rewrite selection uses the automatic path, but nothing waits to be delivered.
+        limited = automatic and not self._is_rewrite(config)
+        if limited:
+            self._limited = (request_id, text, provider, time.monotonic())
+            self._deadline.start(int(automatic_timeout_seconds(text) * 1000))
+
+        def on_chunk(partial: str) -> None:
+            if not getattr(provider, "aborted", False):
+                self._emit_preview_chunk(partial)
 
         def run() -> None:
             corrected = ""
@@ -203,9 +254,14 @@ class ProofreadController(QObject):
                 # Injected test providers keep the plain signature.
                 if config.vocabulary and self._factory is None:
                     kwargs["vocabulary"] = list(config.vocabulary)
+                needs_load = getattr(provider, "needs_model_load", None)
+                if limited and needs_load is not None and needs_load() and not self._closed:
+                    self._modelLoading.emit(request_id)
+                if getattr(provider, "aborted", False):
+                    return  # timed out already: do not send the text after all
                 result = provider.proofread(
                     text, config.level, config.prompt_language,
-                    on_chunk=self._emit_preview_chunk,
+                    on_chunk=on_chunk,
                     system_override=config.custom_prompt,
                     **kwargs,
                 )
@@ -227,10 +283,38 @@ class ProofreadController(QObject):
                 with contextlib.suppress(Exception):
                     provider.close()
             if not self._closed:
-                self._workDone.emit(text, corrected, error, hint, automatic)
+                self._workDone.emit(request_id, text, corrected, error, hint, automatic)
 
         threading.Thread(target=run, name="viska-proofread", daemon=True).start()
         return True
+
+    @staticmethod
+    def _is_rewrite(config: AutomaticProofreadConfig) -> bool:
+        marker = "\x00"
+        try:
+            parts = command_prompt(marker, config.prompt_language).split(marker)
+        except ProofreadError:
+            return False
+        return (len(parts) > 1 and bool(parts[0])
+                and config.custom_prompt.startswith(parts[0])
+                and config.custom_prompt.endswith(parts[-1]))
+
+    def _on_model_loading(self, request_id: int) -> None:
+        if self._limited is None or self._limited[0] != request_id:
+            return
+        remaining = MODEL_LOAD_TIMEOUT_SECONDS - (time.monotonic() - self._limited[3])
+        self._deadline.start(int(max(0.0, remaining) * 1000))
+
+    def _on_deadline(self) -> None:
+        if self._closed or self._limited is None:
+            return
+        _, original, provider, started = self._limited
+        self._limited = None
+        self._request_id += 1  # whatever the old worker still sends is ignored
+        log.warning("Proofreading timed out after %.1f s", time.monotonic() - started)
+        _abort_provider(provider)
+        self._set_busy(False)
+        self.automaticFailed.emit(original, self.tr("Proofreading took too long."), "")
 
     def _request_config(self, level: str, provider_id: str) -> AutomaticProofreadConfig:
         model = (
@@ -345,10 +429,13 @@ class ProofreadController(QObject):
             )
 
     def _on_work_done(
-        self, original: str, corrected: str, error: str, hint: str, automatic: bool
+        self, request_id: int, original: str, corrected: str, error: str, hint: str,
+        automatic: bool,
     ) -> None:
-        if self._closed:
+        if self._closed or request_id != self._request_id:
             return
+        self._limited = None
+        self._deadline.stop()
         self._set_busy(False)
         if error:
             if automatic:
@@ -366,4 +453,6 @@ class ProofreadController(QObject):
         if self._closed:
             return
         self._closed = True
+        self._limited = None
+        self._deadline.stop()
         self._set_busy(False)

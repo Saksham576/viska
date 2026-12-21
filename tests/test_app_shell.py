@@ -801,3 +801,18 @@ def test_model_descriptions_follow_the_interface_language_live(qapp, tmp_path) -
     finally:
         shell.settings.language = "en"
     assert blurbs()[model_id] == english[model_id]
+
+
+@pytest.mark.parametrize(
+    ("notice", "shown"),
+    [
+        (("No speech was heard.", ""), ("Viska", "No speech was heard.")),
+        (("Host unreachable", "Check it."), ("Host unreachable", "Check it.")),
+    ],
+)
+def test_notices_never_have_an_empty_body(notice, shown) -> None:
+    from types import SimpleNamespace
+
+    seen: list[tuple[str, str]] = []
+    ViskaShell._showNotice(SimpleNamespace(_notify=lambda *args: seen.append(args)), *notice)
+    assert seen == [shown]

@@ -33,6 +33,8 @@ from viska.core.engines.base import (
     Segment,
     TranscribeResult,
     drop_edge_hallucinations,
+    join_speech,
+    recognizer_prompt,
     strip_non_speech,
 )
 from viska.core.engines.longform import (  # noqa: F401  (re-exported for tests/scripts)
@@ -193,6 +195,7 @@ class DictationService(QObject):
     recordingProofreadChoiceChanged = Signal()  # per-recording override armed/changed at start
     lastAppIdChanged = Signal(str)  # the app the latest recording started in
     canCancelTranscriptionChanged = Signal()
+    canRetryLastRecordingChanged = Signal()
 
     _workDone = Signal(int, str, str, str, bool, str)  # job, text, error, hint, host, warning
 
@@ -230,6 +233,8 @@ class DictationService(QObject):
         self._progressive_finished = threading.Event()
         self._progressive_finished.set()
         self._progressive_job: _TranscriptionJob | None = None
+        # The final job's thread, while it may be using the progressive lease.
+        self._progressive_final: threading.Thread | None = None
         self._progressive_lease: EngineLease | None = None
         self._progressive_parts: list[str] = []
         self._progressive_segments: list[Segment] = []
@@ -291,6 +296,8 @@ class DictationService(QObject):
         self.notifier: Notifier | None = None
         self._workDone.connect(self._on_work_done)
         controller.stateChanged.connect(lambda _state: self._refresh_can_cancel())
+        controller.stateChanged.connect(lambda _state: self.canRetryLastRecordingChanged.emit())
+        self.latestRecordingChanged.connect(self.canRetryLastRecordingChanged)
         settings.modelIdChanged.connect(self._on_local_engine_setting_changed)
         settings.engineChanged.connect(self._on_engine_setting_changed)
         settings.activeLanguageChanged.connect(self._on_local_engine_setting_changed)
@@ -848,6 +855,7 @@ class DictationService(QObject):
             if model is not None and not self._local_host_likely(model)
             else None
         )
+        self._abandon_progressive()  # nothing may carry over from an earlier recording
         if (self._settings.progressive_transcription_value() and model is not None
                 and model.engine in ("fasterwhisper", "whispercpp")
                 and not self._local_host_likely(model)):
@@ -856,13 +864,6 @@ class DictationService(QObject):
                 self._progressive_job = progressive_job
                 self._progressive = ProgressiveSegmenter()
                 self._progressive_fed_samples = 0
-                self._progressive_parts.clear()
-                self._progressive_segments.clear()
-                self._progressive_prompt = ""
-                self._progressive_reset = False
-                self._progressive_error = None
-                self._progressive_lease = None
-                self._progressive_finished.set()
         if self._settings.soundCues:
             self._cues.play("start")
 
@@ -984,66 +985,84 @@ class DictationService(QObject):
                 engine.unload()
 
     def _start_progressive_worker(self) -> None:
-        worker = self._progressive_worker
-        if (self._progressive_job is None or not self._progressive_chunks
-                or worker is not None and worker.is_alive()):
-            return
-        self._progressive_finished.clear()
-        self._progressive_worker = threading.Thread(target=self._process_progressive,
-                                                    daemon=True)
-        self._progressive_worker.start()
+        with self._progressive_lock:
+            job = self._progressive_job
+            worker = self._progressive_worker
+            if (job is None or not self._progressive_chunks
+                    or worker is not None and worker.is_alive()):
+                return
+            self._progressive_finished.clear()
+            self._progressive_worker = threading.Thread(
+                target=self._process_progressive, args=(job, self._progressive_finished),
+                daemon=True)
+            self._progressive_worker.start()
 
-    def _process_progressive(self) -> None:
-        job = self._progressive_job
-        if job is None or job.model is None:
-            self._progressive_finished.set()
-            return
+    def _process_progressive(self, job: _TranscriptionJob, finished: threading.Event) -> None:
+        """Transcribe the queued pieces of ``job``; a later recording is never touched."""
+        def cancelled() -> bool:
+            return not self._is_active_job(job)
+
         try:
-            if self._progressive_lease is None:
+            with self._progressive_lock:
+                if self._progressive_job is not job:
+                    return
+                lease = self._progressive_lease
+            if lease is None:
+                if job.model is None:
+                    return
                 lease = self._acquire_local_engine(
                     job.model, self._recording_prewarm, threads=job.threads,
-                    device=job.device, directory=job.model_directory,
-                    cancelled=lambda: not self._is_active_job(job),
+                    device=job.device, directory=job.model_directory, cancelled=cancelled,
                 )
-                if not self._is_active_job(job):
-                    # Cancelled or timed out while the model loaded: nobody else will
-                    # release this lease, and it must not leak into a newer recording.
-                    lease.release()
+                if not self._keep_progressive_lease(job, lease):
                     return
-                self._progressive_lease = lease
             while True:
-                if not self._is_active_job(job):
-                    break
                 with self._progressive_lock:
-                    if not self._progressive_chunks:
+                    if (cancelled() or self._progressive_job is not job
+                            or not self._progressive_chunks):
                         break
                     cut = self._progressive_chunks.pop(0)
+                    previous, reset = self._progressive_prompt, self._progressive_reset
                 speech = self._progressive_speech(cut.audio, job)
                 if speech is None:
-                    self._progressive_reset = cut.reset_prompt
+                    with self._progressive_lock:
+                        if self._progressive_job is job:
+                            self._progressive_reset = cut.reset_prompt
                     continue
-                engine = self._progressive_lease.engine
-                with self._progressive_lease.inference(
-                        cancelled=lambda: not self._is_active_job(job)):
+                engine = lease.engine
+                with lease.inference(cancelled=cancelled):
                     if engine.id in ("fasterwhisper", "whispercpp"):
-                        context = initial_prompt(self._progressive_prompt, self._progressive_reset)
-                        vocabulary = ", ".join(self._settings.vocabulary_value())[:600]
-                        engine.initial_prompt = ", ".join(filter(None, (vocabulary, context)))[:600]
+                        context = initial_prompt(previous, reset)
+                        engine.initial_prompt = recognizer_prompt(
+                            self._settings.vocabulary_value(), context)
                     result = engine.transcribe(speech, language=job.language)
-                if not self._is_active_job(job):
-                    break
-                self._note_reported_language(job, result.language)
-                self._progressive_parts.append(result.text)
-                self._progressive_segments.extend(result.segments)
-                self._progressive_prompt = " ".join(self._progressive_parts)
-                if self._progressive is not None:
-                    self._progressive.set_previous_text(self._progressive_prompt)
-                self._progressive_reset = cut.reset_prompt
-                self.partialText.emit(self._progressive_prompt)
+                with self._progressive_lock:
+                    if cancelled() or self._progressive_job is not job:
+                        break
+                    self._note_reported_language(job, result.language)
+                    self._progressive_parts.append(result.text)
+                    self._progressive_segments.extend(result.segments)
+                    previous = self._progressive_prompt = " ".join(self._progressive_parts)
+                    if self._progressive is not None:
+                        self._progressive.set_previous_text(previous)
+                    self._progressive_reset = cut.reset_prompt
+                self.partialText.emit(previous)
         except Exception as exc:
-            self._progressive_error = exc
+            with self._progressive_lock:
+                if self._progressive_job is job:
+                    self._progressive_error = exc
         finally:
-            self._progressive_finished.set()
+            finished.set()
+
+    def _keep_progressive_lease(self, job: _TranscriptionJob, lease: EngineLease) -> bool:
+        """Store a freshly acquired lease, or release it if the job was dropped meanwhile."""
+        with self._progressive_lock:
+            keep = self._progressive_job is job and self._is_active_job(job)
+            if keep:
+                self._progressive_lease = lease
+        if not keep:  # cancelled or timed out while the model loaded
+            lease.release()
+        return keep
 
     def _on_recorder_error(self, message: str) -> None:
         self._media_pause.resume()
@@ -1100,6 +1119,7 @@ class DictationService(QObject):
             if self._shutting_down or job is None:
                 return
             self._active_job = None
+        self._abandon_progressive(only=job)
         log.info(
             "transcription_cancelled job=%d seconds_done=%.1f",
             job.id, max(0.0, time.monotonic() - job.started_at),
@@ -1135,6 +1155,7 @@ class DictationService(QObject):
         prewarm = self._recording_prewarm
         self._recording_prewarm = None
         if engine_id == "local" and model is None:
+            self._cancel_progressive()
             self._controller.reset()
             return
         job = self._progressive_job or self._begin_job(True, engine_id, model)
@@ -1151,6 +1172,8 @@ class DictationService(QObject):
         self._worker = threading.Thread(
             target=target, args=(utterance, job, prewarm), daemon=True
         )
+        if self._progressive_job is job:
+            self._progressive_final = self._worker
         self._worker.start()
 
     def _transcribe_remote_stream(self, audio: Any, job: _TranscriptionJob,
@@ -1206,11 +1229,51 @@ class DictationService(QObject):
         with self._job_lock:
             if self._active_job is self._progressive_job:
                 self._active_job = None
-        self._progressive_job = None
-        self._progressive = None
-        with self._progressive_lock:
-            self._progressive_chunks.clear()
         # A running inference is allowed to finish; it cannot publish after cancellation.
+        self._abandon_progressive()
+
+    def _abandon_progressive(self, only: _TranscriptionJob | None = None) -> None:
+        """Forget the progressive recording and hand its engine lease back, exactly once.
+
+        Whoever takes the lease out of ``self`` releases it, and only after every thread
+        that may be inside the engine has returned. Never blocks the caller. ``only``
+        limits this to the state of that job.
+        """
+        with self._progressive_lock:
+            if only is not None and self._progressive_job is not only:
+                return
+            lease = self._progressive_lease
+            worker, final = self._progressive_worker, self._progressive_final
+            self._progressive_job = None
+            self._progressive = None
+            self._progressive_lease = None
+            self._progressive_worker = None
+            self._progressive_final = None
+            # New objects, not cleared ones: an old thread may still hold the previous ones.
+            self._progressive_finished = threading.Event()
+            self._progressive_finished.set()
+            self._progressive_chunks = []
+            self._progressive_parts = []
+            self._progressive_segments = []
+            self._progressive_prompt = ""
+            self._progressive_reset = False
+            self._progressive_error = None
+        if lease is None:
+            return
+        current = threading.current_thread()
+        running = [thread for thread in (worker, final)
+                   if thread is not None and thread is not current and thread.is_alive()]
+        if not running and current is final:
+            self._release_progressive_lease(lease)
+            return
+
+        def release_when_done() -> None:
+            # Also off the GUI thread when idle: releasing a retired engine unloads it.
+            for thread in running:
+                thread.join()
+            self._release_progressive_lease(lease)
+
+        threading.Thread(target=release_when_done, daemon=True).start()
 
     def _await_progressive_worker(self, job: _TranscriptionJob, audio_seconds: float,
                                   started: float, limit: float) -> bool:
@@ -1221,6 +1284,8 @@ class DictationService(QObject):
         a cancelled or timed-out inference may keep running, it just cannot publish.
         """
         while True:
+            if self._progressive_job is not job:
+                return False
             worker = self._progressive_worker
             if self._progressive_finished.is_set() and (worker is None or not worker.is_alive()):
                 return True
@@ -1262,6 +1327,8 @@ class DictationService(QObject):
             if not self._await_progressive_worker(job, audio_seconds, wait_started, wait_limit):
                 return
             with self._progressive_lock:
+                if self._progressive_job is not job:
+                    return
                 has_cuts = bool(self._progressive_chunks)
             if has_cuts and self._progressive_error is None:
                 # The pieces cut at stop run on the worker too, so the same limit applies.
@@ -1273,37 +1340,36 @@ class DictationService(QObject):
                 raise self._progressive_error
             if self.transcription_language() != job.language:
                 self._retargeted_jobs.add(job.id)
-                self._progressive_parts.clear()
-                self._progressive_segments.clear()
-                self._progressive = None
-                if self._progressive_lease is not None:
-                    if self._progressive_lease.engine.id in ("fasterwhisper", "whispercpp"):
-                        self._progressive_lease.engine.initial_prompt = ""
-                    self._progressive_lease.release()
-                    self._progressive_lease = None
+                self._abandon_progressive(only=job)
                 updated_model = self.current_model()
                 self._transcribe(audio, replace(job, language=self.transcription_language(),
                                                 model=updated_model or job.model), prewarm)
                 return
-            segmenter = self._progressive
-            if segmenter is None:
-                return
+            with self._progressive_lock:
+                segmenter = self._progressive
+                if self._progressive_job is not job or segmenter is None:
+                    return
+                # Local references: a cancel replaces the attributes, never these objects.
+                lease = self._progressive_lease
+                parts, segments = self._progressive_parts, self._progressive_segments
+                earlier, reset = self._progressive_prompt, self._progressive_reset
             stopped = time.perf_counter()
             tail = segmenter.tail()
             if len(tail):
                 speech = self._progressive_speech(tail, job)
                 tail = tail[:0] if speech is None else speech
-            if self._progressive_lease is None:
+            if lease is None:
                 assert job.model is not None
-                self._progressive_lease = self._acquire_local_engine(
+                lease = self._acquire_local_engine(
                     job.model, prewarm, threads=job.threads, device=job.device,
                     directory=job.model_directory,
                     cancelled=lambda: not self._is_active_job(job),
                 )
+                if not self._keep_progressive_lease(job, lease):
+                    return
             inference_seconds = 0.0
             if len(tail) and self._is_active_job(job):
-                engine = self._progressive_lease.engine
-                earlier = self._progressive_prompt
+                engine = lease.engine
                 heard: list[str] = []
 
                 def preview(segment: Segment) -> None:
@@ -1311,29 +1377,26 @@ class DictationService(QObject):
                     heard.append(segment.text)
                     if self._is_active_job(job):
                         self.partialText.emit(
-                            strip_non_speech(" ".join(filter(None, (earlier, *heard)))))
+                            join_speech((earlier, *heard)))
 
                 inference_started = time.perf_counter()
-                with self._progressive_lease.inference(
+                with lease.inference(
                         cancelled=lambda: not self._is_active_job(job)):
                     if engine.id in ("fasterwhisper", "whispercpp"):
-                        context = initial_prompt(self._progressive_prompt, self._progressive_reset)
-                        vocabulary = ", ".join(self._settings.vocabulary_value())[:600]
-                        engine.initial_prompt = ", ".join(filter(None, (vocabulary, context)))[:600]
+                        context = initial_prompt(earlier, reset)
+                        engine.initial_prompt = recognizer_prompt(
+                            self._settings.vocabulary_value(), context)
                     result = engine.transcribe(tail, language=job.language,
                                                on_segment=preview if job.preview else None)
                 inference_seconds = time.perf_counter() - inference_started
                 self._note_reported_language(job, result.language)
-                self._progressive_parts.append(result.text)
-                self._progressive_segments.extend(result.segments)
-            segments = self._progressive_segments
-            if job.filter_subtitle_phrases:
-                segments = drop_edge_hallucinations(segments)
-            text = " ".join(part.strip() for part in self._progressive_parts if part.strip())
-            if job.filter_subtitle_phrases and segments != self._progressive_segments:
-                text = TranscribeResult(segments=segments).text
+                parts.append(result.text)
+                segments.extend(result.segments)
+            kept = drop_edge_hallucinations(segments) if job.filter_subtitle_phrases else segments
+            text = " ".join(part.strip() for part in parts if part.strip())
+            if kept != segments:
+                text = TranscribeResult(segments=kept).text
             if self._is_active_job(job):
-                lease = self._progressive_lease
                 log.info(
                     "transcription_complete engine=%s mode=progressive model=%s "
                     "audio_seconds=%.2f model_load_seconds=%.2f inference_seconds=%.2f "
@@ -1350,37 +1413,25 @@ class DictationService(QObject):
                     self.partialText.emit(strip_non_speech(text))
                 self._record_usage(lease.engine, job.model, audio)
                 self._workDone.emit(job.id, strip_non_speech(text), "", "", False, "")
-        except Exception as exc:
+        except _TranscriptionTimedOut as exc:
+            # No second attempt: the hung worker still holds the engine.
             if self._is_active_job(job):
-                if isinstance(exc, _TranscriptionTimedOut) and self._last_recording is None:
+                if self._last_recording is None:
                     # Normally stopListening kept it already; Save latest recording uses it.
                     self._last_recording = audio.copy()
                     self.latestRecordingChanged.emit()
-                self._workDone.emit(job.id, "", str(exc), getattr(exc, "hint", ""), False, "")
+                self._workDone.emit(job.id, "", str(exc), exc.hint, False, "")
+        except Exception as exc:
+            if self._is_active_job(job):
+                # One piece failed; the whole recording is still here, so do it in one pass.
+                # _transcribe delivers the result, or the error if that fails too.
+                log.warning("progressive_failed_using_whole_recording job=%d error=%s",
+                            job.id, type(exc).__name__)
+                self._reported_languages.pop(job.id, None)
+                self._abandon_progressive(only=job)
+                self._transcribe(audio, job)
         finally:
-            held = self._progressive_lease
-            worker = self._progressive_worker
-            if held is not None:
-                if worker is not None and worker.is_alive():
-                    # A timed-out or cancelled worker may still be inside the engine:
-                    # it keeps its lease until it returns, however long that takes.
-                    def release_when_done(
-                        worker: threading.Thread = worker, held: EngineLease = held,
-                    ) -> None:
-                        worker.join()
-                        self._release_progressive_lease(held)
-
-                    threading.Thread(target=release_when_done, daemon=True).start()
-                else:
-                    self._release_progressive_lease(held)
-            self._progressive_lease = None
-            self._progressive = None
-            self._progressive_job = None
-            self._progressive_worker = None
-            self._progressive_parts.clear()
-            self._progressive_segments.clear()
-            self._progressive_prompt = ""
-            self._progressive_error = None
+            self._abandon_progressive(only=job)
 
     def set_languages(self, languages: LanguageController) -> None:
         """Share the language list the import picker offers (the same one meetings use)."""
@@ -1470,6 +1521,49 @@ class DictationService(QObject):
         self._controller.startTranscribing()
         self._worker = threading.Thread(
             target=self._transcribe_file, args=(path, job), daemon=True
+        )
+        self._worker.start()
+        return True
+
+    def _get_can_retry_last_recording(self) -> bool:
+        return (
+            self._get_has_last_recording()
+            and not self._has_active_job()
+            and self._controller.app_state not in (AppState.LISTENING, AppState.TRANSCRIBING)
+        )
+
+    canRetryLastRecording = Property(
+        bool, _get_can_retry_last_recording, notify=canRetryLastRecordingChanged
+    )
+
+    @Slot(result=bool)
+    def retryLastRecording(self) -> bool:
+        """Transcribe the latest recording again with the current settings.
+
+        The result is delivered like a file import: to Viska's editor and the clipboard,
+        never pasted into another application.
+        """
+        if self._reject_if_busy():
+            return False
+        if not self._get_has_last_recording():
+            self.errorOccurred.emit(self.tr("No recording available"), "")
+            return False
+        engine_id = self._settings.engine_value()
+        model = self._job_model(engine_id)
+        if engine_id == "local" and model is None:
+            self._controller.fail()
+            self.errorOccurred.emit(
+                self.tr("No speech model installed"),
+                self.tr("Run the setup guide or download a model first."),
+            )
+            return False
+        job = self._begin_job(False, engine_id, model)
+        if job is None:
+            return False
+        self._controller.startTranscribing()
+        # The buffer is never written to after capture; a new recording replaces it.
+        self._worker = threading.Thread(
+            target=self._transcribe, args=(self._last_recording, job), daemon=True
         )
         self._worker.start()
         return True
@@ -2058,7 +2152,7 @@ class DictationService(QObject):
             assert lease is not None
             engine = lease.engine
             if getattr(engine, "id", "") in ("whispercpp", "fasterwhisper"):
-                engine.initial_prompt = ", ".join(self._settings.vocabulary_value())[:600]
+                engine.initial_prompt = recognizer_prompt(self._settings.vocabulary_value())
             model_load_seconds = lease.load_seconds
             engine_wait_seconds = lease.wait_seconds
             parts: list[str] = []
@@ -2072,7 +2166,7 @@ class DictationService(QObject):
                 if not self._is_active_job(job):
                     return
                 last_preview_emit = now
-                self.partialText.emit(strip_non_speech(" ".join(parts)))
+                self.partialText.emit(join_speech(parts))
 
             def on_segment(segment: Segment) -> None:
                 parts.append(segment.text)
@@ -2265,6 +2359,11 @@ class DictationService(QObject):
         else:
             if is_live_recording and self._command_selection:
                 self.errorOccurred.emit(self.tr("Rewrite failed; nothing was changed."), "")
+            elif is_live_recording:
+                self.noticeOccurred.emit(
+                    self.tr("No speech was heard. Nothing was inserted."), "")
+                if self._settings.soundCues:
+                    self._cues.play("error")
             # A successful engine run can still produce no speech.  Its
             # captured target must never leak into the next dictation/import.
             self.deliveryAborted.emit(is_live_recording)

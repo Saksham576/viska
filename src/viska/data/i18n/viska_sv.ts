@@ -303,6 +303,10 @@ Teknisk information: %1</translation>
         <source>Transcription ready</source>
         <translation>Transkriptionen är klar</translation>
     </message>
+    <message>
+        <source>No speech was heard. Nothing was inserted.</source>
+        <translation>Inget tal hördes. Ingenting infogades.</translation>
+    </message>
 </context>
 <context>
     <name>DownloadManager</name>
@@ -4248,6 +4252,10 @@ Teknisk information: %1</translation>
         <location filename="../../core/proofread/controller.py" line="295"/>
         <source>Unknown provider.</source>
         <translation>Okänd leverantör.</translation>
+    </message>
+    <message>
+        <source>Proofreading took too long.</source>
+        <translation>Korrekturläsningen tog för lång tid.</translation>
     </message>
 </context>
 <context>
