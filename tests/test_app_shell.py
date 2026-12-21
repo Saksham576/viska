@@ -475,8 +475,13 @@ class TestShell:
         shell.settings.historyEnabled = True
         copied: list[str] = []
         monkeypatch.setattr(app_mod, "set_clipboard", lambda text: copied.append(text) or True)
-        injected: list[str] = []
-        monkeypatch.setattr(shell.router.ladder, "inject", lambda *a, **k: injected.append(a))
+        injected: list[tuple[object, ...]] = []
+
+        def fake_inject(*args: object, **_kwargs: object) -> tuple[bool, str]:
+            injected.append(args)
+            return True, "fake"
+
+        monkeypatch.setattr(shell.router.ladder, "inject", fake_inject)
         editor_texts: list[str] = []
         shell.router.editorReady.connect(editor_texts.append)
 
@@ -485,6 +490,9 @@ class TestShell:
         assert [(r["text"], r["raw"]) for r in rows] == [("Hej världen.", "hej varlden")]
         assert shell.finalization.lastRawText == "hej varlden"
 
+        # The first delivery may type into the focused app on Linux; only the
+        # restore below must stay out of other applications.
+        injected.clear()
         assert shell.finalization.restoreOriginal() is True
         assert editor_texts == ["hej varlden"]
         assert copied == ["hej varlden"]

@@ -28,9 +28,11 @@ class DBusStatus:
     detail: str
 
 
-# type ignores: PySide6 stubs miss ClassInfo's dict form and decorator __call__
-@ClassInfo({"D-Bus Interface": APP_ID})  # type: ignore[call-arg]
-class ViskaDBusService(QObject):  # type: ignore[operator]
+# type ignores: PySide6 stubs miss ClassInfo's dict form and decorator __call__.
+# mypy 2.5 reports the decorator error on the decorator line, older versions on
+# the class line, so both lines accept either code.
+@ClassInfo({"D-Bus Interface": APP_ID})  # type: ignore[call-arg, operator, unused-ignore]
+class ViskaDBusService(QObject):  # type: ignore[operator, unused-ignore]
     """Exported methods/signals follow the sketch in docs/ARCHITECTURE.md."""
 
     StateChanged = Signal(str)
