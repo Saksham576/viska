@@ -2,7 +2,7 @@
 
 Streams JSONL from /api/chat; the final chunk carries token counts.
 The local provider talks to localhost only, no API key, no network.
-Ollama Cloud (Kimi K3 by default) is the recommended
+Ollama Cloud (DeepSeek V4.1 Flash 1214 by default) is the recommended
 zero-retention cloud path — same wire protocol, an Authorization header
 and ``think: false`` to skip reasoning latency.
 """
@@ -234,7 +234,7 @@ class OllamaCloudProofreader(OllamaProofreader):
 
     id = "ollama-cloud"
     name = "Ollama Cloud"
-    default_model = "kimi-k3"
+    default_model = "deepseek-v4.1-flash:1214"
     requires_key = True
     timeout = CLOUD_TIMEOUT
     max_retries = 1

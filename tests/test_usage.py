@@ -76,6 +76,16 @@ class TestPricing:
             tokens_in=1_000_000, tokens_out=1_000_000,
         ) == 18_000_000
 
+    def test_default_cloud_model_has_a_price(self, tmp_path) -> None:
+        from viska.core.proofread.ollama import OllamaCloudProofreader
+
+        pricing = load_pricing(user_path=tmp_path / "none.json")
+        # 1M in @300000 + 1M out @1200000 = 1500000 µUSD (peak, 2026-12-27)
+        assert estimate_uusd(
+            pricing, "ollama-cloud", f"proofread:{OllamaCloudProofreader.default_model}",
+            tokens_in=1_000_000, tokens_out=1_000_000,
+        ) == 1_500_000
+
     def test_unknown_model_returns_none(self, tmp_path) -> None:
         pricing = load_pricing(user_path=tmp_path / "none.json")
         assert estimate_uusd(pricing, "groq", "unknown-model", audio_ms=1000) is None

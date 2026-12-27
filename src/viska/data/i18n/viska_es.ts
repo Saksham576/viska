@@ -1531,8 +1531,8 @@ Detalles técnicos: %1</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3341"/>
-        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, Kimi K3 on Ollama Cloud, does not log or train on your text.</source>
-        <translation>Dos modos: Gramática corrige ortografía, puntuación y gramática con los mínimos cambios; Intuitivo además elimina muletillas, falsos comienzos y frases cortadas. Activa la corrección automática en Ajustes o usa el segundo atajo de grabación para corregir una sola grabación. La corrección local se ejecuta con Ollama en este equipo; la opción en la nube recomendada, Kimi K3 en Ollama Cloud, no registra tu texto ni entrena con él.</translation>
+        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, DeepSeek V4.1 Flash 1214 on Ollama Cloud, does not log or train on your text.</source>
+        <translation>Dos modos: Gramática corrige ortografía, puntuación y gramática con los mínimos cambios; Intuitivo además elimina muletillas, falsos comienzos y frases cortadas. Activa la corrección automática en Ajustes o usa el segundo atajo de grabación para corregir una sola grabación. La corrección local se ejecuta con Ollama en este equipo; la opción en la nube recomendada, DeepSeek V4.1 Flash 1214 en Ollama Cloud, no registra tu texto ni entrena con él.</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3348"/>

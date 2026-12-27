@@ -1,7 +1,7 @@
 """Proofreading providers: Ollama is the local default; cloud is opt-in.
 
 Cloud providers with zero data retention are premiered: Ollama Cloud
-(Kimi K3 by default) is the recommended cloud path.
+(DeepSeek V4.1 Flash 1214 by default) is the recommended cloud path.
 """
 
 from typing import Any

@@ -3361,8 +3361,8 @@ Teknisk information: %1</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3341"/>
-        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, Kimi K3 on Ollama Cloud, does not log or train on your text.</source>
-        <translation>Två lägen: Grammatik rättar stavning, interpunktion och grammatik med minsta möjliga ändringar; Intuitiv tar dessutom bort utfyllnadsord, felstarter och avhuggna meningar. Slå på automatisk korrekturläsning i Inställningar, eller använd det andra inspelningskortkommandot för att korrekturläsa en enstaka inspelning. Lokal korrekturläsning körs via Ollama på den här datorn; det rekommenderade molnalternativet, Kimi K3 på Ollama Cloud, varken loggar eller tränar på din text.</translation>
+        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, DeepSeek V4.1 Flash 1214 on Ollama Cloud, does not log or train on your text.</source>
+        <translation>Två lägen: Grammatik rättar stavning, interpunktion och grammatik med minsta möjliga ändringar; Intuitiv tar dessutom bort utfyllnadsord, felstarter och avhuggna meningar. Slå på automatisk korrekturläsning i Inställningar, eller använd det andra inspelningskortkommandot för att korrekturläsa en enstaka inspelning. Lokal korrekturläsning körs via Ollama på den här datorn; det rekommenderade molnalternativet, DeepSeek V4.1 Flash 1214 på Ollama Cloud, varken loggar eller tränar på din text.</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3396"/>

@@ -119,7 +119,7 @@ class OpenRouterProofreader(OpenAICompatProofreader):
     id = "openrouter"
     name = "OpenRouter"
     base_url = "https://openrouter.ai/api/v1"
-    default_model = "moonshotai/kimi-k3"
+    default_model = "deepseek/deepseek-v4.1-flash-1214"
 
     def __init__(
         self,

@@ -380,7 +380,7 @@ class TestOllamaCloud:
         def tags(request: httpx.Request) -> httpx.Response:
             assert request.headers["authorization"] == "Bearer sk-test"
             return httpx.Response(
-                200, json={"models": [{"name": "kimi-k3:latest"}]}
+                200, json={"models": [{"name": "deepseek-v4.1-flash:latest"}]}
             )
 
         provider = OllamaCloudProofreader(
@@ -872,7 +872,7 @@ class TestCloudProviders:
         assert rows[0]["recommended"] is True
         assert rows[0]["zeroRetention"] is True
         assert {r["id"] for r in rows if r["zeroRetention"]} == {"ollama-cloud", "openrouter"}
-        assert rows[0]["defaultModel"] == "kimi-k3"
+        assert rows[0]["defaultModel"] == "deepseek-v4.1-flash:1214"
         assert {row["id"] for row in rows} == {
             "ollama-cloud", "openrouter", "openai", "anthropic",
         }

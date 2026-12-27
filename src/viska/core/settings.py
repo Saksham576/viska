@@ -48,6 +48,15 @@ AUTO_PROOFREAD_MODES = ("off", "local", "cloud")
 PROOFREAD_TARGETS = ("local", "cloud")
 REMOTE_PROOFREAD_WHERE = ("host", "local")
 HOST_PUBLIC_PORTS = (443, 8443, 10000)
+# OpenRouter providers with zero data retention for DeepSeek V4.1 Flash 1214 (2026-12-21).
+DEEPSEEK_1214_PROVIDERS = frozenset((
+    "anyscale", "baseten", "cloudflare", "cohere", "coreweave", "crusoe", "deepinfra",
+    "dekallm", "digitalocean", "doubleword", "featherless", "fireworks", "inceptron",
+    "inferact-vllm", "inference-net", "inworld", "ionstream", "krea", "makora", "modal",
+    "modelrun", "morph", "parasail", "pareto-inference", "particle-ai", "pearl-research",
+    "perplexity", "primalabs", "primeintellect", "reka", "relace", "river", "sail-research",
+    "tenstorrent", "tinfoil", "together", "venice", "wafer",
+))
 HOST_PROOFREAD_PROVIDERS = ("auto", "ollama_cloud", "local")
 WINDOW_DIMENSION_MIN = 320
 WINDOW_DIMENSION_MAX = 7680
@@ -57,7 +66,7 @@ WINDOW_DIMENSION_MAX = 7680
 class Settings:
     """Everything Viska persists between runs. One field per setting."""
 
-    schema_version: int = 28
+    schema_version: int = 29
     language: str = "system"  # UI language: one of UI_LANGUAGES
     theme: str = "system"  # one of THEMES
     audio_device: str = "default"  # input device name, "default" = system default
@@ -430,9 +439,11 @@ def _coerced(raw: dict[str, object]) -> Settings:
         and settings.proofread_cloud_provider == "ollama-cloud"
         and settings.proofread_model in ("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash", "")
     ):
-        # Kimi K3 replaced DeepSeek V4.1 Flash as the recommended Ollama Cloud model;
-        # a model the user picked themselves is left alone.
-        settings.proofread_model = "kimi-k3"
+        # Schema 27 moved these earlier defaults to Kimi K3; they now follow the provider's
+        # default. A model the user picked themselves is left alone.
+        settings.proofread_model = ""
+    if isinstance(raw_schema, int) and raw_schema < 29:
+        _adopt_deepseek_1214(settings)
     if settings.proofread_custom_prompt.strip() and is_standard_prompt(
         settings.proofread_custom_prompt
     ):
@@ -441,9 +452,27 @@ def _coerced(raw: dict[str, object]) -> Settings:
         settings.proofread_level = "intuitive"
     # 26 (0.9.0) added host_lan_* and remote_host_pin; older files take their defaults.
     # 28 (0.9.9) added hotkey_original and hotkey_learn; both start unbound.
+    # 29 (0.9.10) made DeepSeek V4.1 Flash 1214 the default cloud proofreading model.
     # New fields use dataclass defaults for older files.
     settings.schema_version = defaults.schema_version
     return settings
+
+
+def _adopt_deepseek_1214(settings: Settings) -> None:
+    """Move a former default proofreading model to the provider's current default, once.
+
+    Schema 27 wrote "kimi-k3" to the file, so it says nothing about what the user chose.
+    Someone who picks Kimi K3 again afterwards keeps it.
+    """
+    provider = settings.proofread_cloud_provider
+    if provider == "ollama-cloud" and settings.proofread_model == "kimi-k3":
+        settings.proofread_model = ""
+    elif provider == "openrouter" and settings.proofread_model in ("", "moonshotai/kimi-k3"):
+        pinned = settings.proofread_openrouter_provider.split("/")[0]
+        # A pinned provider that does not serve the new default keeps the model it was
+        # chosen for; otherwise every request would fail.
+        keep = bool(pinned) and pinned not in DEEPSEEK_1214_PROVIDERS
+        settings.proofread_model = "moonshotai/kimi-k3" if keep else ""
 
 
 def default_config_path() -> Path:

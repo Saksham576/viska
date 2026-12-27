@@ -1531,8 +1531,8 @@ Detalhes técnicos: %1</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3341"/>
-        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, Kimi K3 on Ollama Cloud, does not log or train on your text.</source>
-        <translation>Dois modos: Gramática corrige ortografia, pontuação e gramática com o mínimo de alterações; Intuitivo também remove vícios de linguagem, recomeços e frases interrompidas. Ative a revisão automática em Configurações ou use o segundo atalho de gravação para revisar uma única gravação. A revisão local roda pelo Ollama neste computador; a opção de nuvem recomendada, o Kimi K3 no Ollama Cloud, não registra seu texto nem treina com ele.</translation>
+        <source>Two modes: Grammar fixes spelling, punctuation and grammar with minimal changes; Intuitive also removes filler words, false starts and cut-off sentences. Turn on automatic proofreading in Settings, or use the second recording hotkey to proofread a single recording. Local proofreading runs through Ollama on this computer; the recommended cloud option, DeepSeek V4.1 Flash 1214 on Ollama Cloud, does not log or train on your text.</source>
+        <translation>Dois modos: Gramática corrige ortografia, pontuação e gramática com o mínimo de alterações; Intuitivo também remove vícios de linguagem, recomeços e frases interrompidas. Ative a revisão automática em Configurações ou use o segundo atalho de gravação para revisar uma única gravação. A revisão local roda pelo Ollama neste computador; a opção de nuvem recomendada, o DeepSeek V4.1 Flash 1214 no Ollama Cloud, não registra seu texto nem treina com ele.</translation>
     </message>
     <message>
         <location filename="../../ui/Main.qml" line="3348"/>

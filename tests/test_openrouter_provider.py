@@ -69,7 +69,7 @@ class TestValidation:
 
     def test_default_is_empty_and_the_schema_is_unchanged(self) -> None:
         assert Settings().proofread_openrouter_provider == ""
-        assert Settings().schema_version == 28
+        assert Settings().schema_version == 29
 
     def test_loading_drops_invalid_values(self) -> None:
         assert _coerced({"proofread_openrouter_provider": "river"}
@@ -104,16 +104,16 @@ class TestSettingsService:
 
 
 class TestRequestBody:
-    def test_default_model_is_kimi_k3(self) -> None:
-        assert OpenRouterProofreader.default_model == "moonshotai/kimi-k3"
-        assert OpenRouterProofreader(api_key="k").model == "moonshotai/kimi-k3"
+    def test_default_model_is_deepseek_1214(self) -> None:
+        assert OpenRouterProofreader.default_model == "deepseek/deepseek-v4.1-flash-1214"
+        assert OpenRouterProofreader(api_key="k").model == "deepseek/deepseek-v4.1-flash-1214"
 
     def test_without_a_provider_the_body_is_unchanged(self) -> None:
         seen: list[dict] = []
         provider = make(seen=seen)
         provider.proofread("text", "grammar", "en")
         assert seen[0]["provider"] == {"zdr": True}
-        assert seen[0]["model"] == "moonshotai/kimi-k3"
+        assert seen[0]["model"] == "deepseek/deepseek-v4.1-flash-1214"
         provider.close()
 
     @pytest.mark.parametrize("slug", ["river", "nebius", "nebius/fp4"])
@@ -193,7 +193,7 @@ class TestControllerPaths:
     def test_build_provider_uses_the_setting(self, settings) -> None:
         provider = ProofreadController(settings)._build_provider("openrouter")
         assert provider.only_provider == "river"
-        assert provider.model == "moonshotai/kimi-k3"
+        assert provider.model == "deepseek/deepseek-v4.1-flash-1214"
 
     def test_build_provider_without_a_provider(self, settings) -> None:
         settings.proofreadOpenRouterProvider = ""

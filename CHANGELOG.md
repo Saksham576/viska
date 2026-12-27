@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-27
+
+### Changed
+
+- DeepSeek V4.1 Flash 1214 is the default proofreading model on Ollama Cloud and OpenRouter,
+  instead of Kimi K3. Viska moves you to it once if you use the former default. If you prefer
+  Kimi K3, pick it again in Settings and it stays. An OpenRouter provider you have fixed that
+  does not offer the new model keeps the old one.
+- Viska for Mac needs macOS 14 or later. Earlier versions said macOS 13, but the interface
+  library they include already needed 14.
+
+### Fixed
+
+- The Debian, Ubuntu and Arch packages now install the X11 libraries the window needs. Without
+  them Viska could fail to start in an X11 session.
+
 ## [0.9.9] - 2026-12-21
 
 ### Added
