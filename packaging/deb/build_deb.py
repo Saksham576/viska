@@ -34,7 +34,8 @@ Maintainer: Aeon Media Group AB <info@aeonmedia.se>
 Installed-Size: {installed_size_kb}
 Depends: python3 (>= 3.11), python3-venv, python3-dev, gcc, libc6-dev, libportaudio2,
  libvulkan1, libgomp1, libegl1, libgl1, libopengl0, libxkbcommon0, libxkbcommon-x11-0,
- libdbus-1-3, libfontconfig1, libglib2.0-0, libxcb-cursor0
+ libdbus-1-3, libfontconfig1, libglib2.0-0, libxcb-cursor0,
+ libxcb-icccm4, libxcb-keysyms1, libxcb-shape0
 Recommends: xdg-desktop-portal, ydotool, ibus, wl-clipboard, pipewire,
  pipewire-bin | pulseaudio-utils | alsa-utils, ffmpeg, mesa-vulkan-drivers, vulkan-tools
 Section: sound

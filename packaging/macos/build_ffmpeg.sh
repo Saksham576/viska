@@ -24,7 +24,7 @@ OPUS_URL="https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz"
 # From https://downloads.xiph.org/releases/opus/SHA256SUMS.txt
 OPUS_SHA256="65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
 
-MIN_MACOS="13.0" # LSMinimumSystemVersion in viska.spec
+MIN_MACOS="14.0" # LSMinimumSystemVersion in viska.spec
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="${ROOT}/build/macos-ffmpeg"

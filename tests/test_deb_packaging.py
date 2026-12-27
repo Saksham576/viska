@@ -200,7 +200,8 @@ def test_debian_builder_packages_the_release_wheel_and_desktop_assets(
     assert b"Architecture: amd64" in control["control"]
     assert b"libvulkan1" in control["control"]
     assert b"libgomp1" in control["control"]
-    for qt_library in (b"libegl1", b"libxkbcommon0", b"libglib2.0-0", b"libxcb-cursor0"):
+    for qt_library in (b"libegl1", b"libxkbcommon0", b"libglib2.0-0", b"libxcb-cursor0",
+                       b"libxcb-icccm4", b"libxcb-keysyms1", b"libxcb-shape0"):
         assert qt_library in control["control"]
     assert b"mesa-vulkan-drivers" in control["control"]
     description = control["control"].decode("utf-8").split("Description:", 1)[1]
