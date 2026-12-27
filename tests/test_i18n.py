@@ -115,12 +115,12 @@ class TestResolveLanguage:
 
 class TestCompileTranslations:
     def test_compiles_missing_qm(self, tmp_path) -> None:
-        (tmp_path / "viska_sv.ts").write_text(MINI_TS)
+        (tmp_path / "viska_sv.ts").write_text(MINI_TS, encoding="utf-8")
         assert compile_translations(tmp_path)
         assert (tmp_path / "viska_sv.qm").exists()
 
     def test_source_language_needs_no_qm(self, tmp_path) -> None:
-        (tmp_path / "viska_en.ts").write_text(MINI_TS)
+        (tmp_path / "viska_en.ts").write_text(MINI_TS, encoding="utf-8")
         assert compile_translations(tmp_path)
         assert not (tmp_path / "viska_en.qm").exists()
 
@@ -149,7 +149,7 @@ class TestTranslationManager:
             settings.language = "en"
 
     def test_custom_dir_round_trip(self, qapp, tmp_path) -> None:
-        (tmp_path / "viska_sv.ts").write_text(MINI_TS)
+        (tmp_path / "viska_sv.ts").write_text(MINI_TS, encoding="utf-8")
         settings = settings_with_language(tmp_path, "sv")
         manager = TranslationManager(settings, qapp, i18n_dir=tmp_path)
         try:
@@ -279,7 +279,7 @@ def test_length_report_flags_only_much_longer_translations(tmp_path) -> None:
         f"<message><source>{'a' * 50}</source><translation>{'b' * 65}</translation></message>\n"
         '<message><source>Skip</source><translation type="unfinished"></translation></message>\n'
         "</context></TS>\n"
-    )
+    , encoding="utf-8")
     flagged = report.long_messages(ts)
     # "Quit" (+16 chars, +400 %) is flagged; "Open" is short; the 50-character text only
     # grows 30 % and unfinished entries are ignored.
@@ -296,13 +296,13 @@ def test_every_ui_language_persists_in_settings(tmp_path, code: str) -> None:
 def test_unknown_saved_ui_language_resets_to_system(tmp_path) -> None:
     path = tmp_path / "config.json"
     SettingsService(path).language = "sv"
-    text = path.read_text().replace('"language": "sv"', '"language": "xx"')
-    path.write_text(text)
+    text = path.read_text(encoding="utf-8").replace('"language": "sv"', '"language": "xx"')
+    path.write_text(text, encoding="utf-8")
     assert SettingsService(path).language == "system"
 
 
 def test_language_picker_lists_every_ui_language() -> None:
-    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text()
+    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(encoding="utf-8")
     for code in UI_LANGUAGES:
         if code != "system":
             assert f'value: "{code}"' in qml, f"{code} missing from the language picker"
@@ -318,7 +318,7 @@ def _compile(ts_text: str, out_dir: Path, name: str = "viska_sv") -> None:
     """Compile a tiny .ts into out_dir/<name>.qm with the real lrelease."""
     out_dir.mkdir(parents=True, exist_ok=True)
     source = out_dir / f"{name}.src.ts"
-    source.write_text(ts_text)
+    source.write_text(ts_text, encoding="utf-8")
     import subprocess
 
     lrelease = _find_lrelease()
@@ -343,7 +343,7 @@ def read_only_install(tmp_path, monkeypatch):
 
 class TestPackagedTranslations:
     def _install(self, package: Path, cache: Path, packaged_ts: str, stale_ts: str):
-        (package / "viska_sv.ts").write_text(packaged_ts)
+        (package / "viska_sv.ts").write_text(packaged_ts, encoding="utf-8")
         _compile(packaged_ts, package)  # what the installer builds
         # An older version left its own compiled catalog in the user cache, under the
         # unversioned path that earlier releases used.
@@ -394,12 +394,12 @@ class TestPackagedTranslations:
         assert resolve_language("sv", bundle) == "en"
 
     def test_source_checkout_still_recompiles_a_changed_ts(self, tmp_path) -> None:
-        (tmp_path / "viska_sv.ts").write_text(OLD_TS)
+        (tmp_path / "viska_sv.ts").write_text(OLD_TS, encoding="utf-8")
         assert compile_translations(tmp_path)
         qm = tmp_path / "viska_sv.qm"
         first = qm.read_bytes()
         ts = tmp_path / "viska_sv.ts"
-        ts.write_text(NEW_TS)
+        ts.write_text(NEW_TS, encoding="utf-8")
         import os
 
         os.utime(ts, (qm.stat().st_mtime + 10, qm.stat().st_mtime + 10))
@@ -412,16 +412,16 @@ class TestVersionedCache:
         from viska.core.i18n import qm_output_dir
 
         package, cache = read_only_install
-        (package / "viska_sv.ts").write_text(OLD_TS)
+        (package / "viska_sv.ts").write_text(OLD_TS, encoding="utf-8")
         old = qm_output_dir(package)
-        (package / "viska_sv.ts").write_text(NEW_TS)
+        (package / "viska_sv.ts").write_text(NEW_TS, encoding="utf-8")
         new = qm_output_dir(package)
         assert old != new
         assert old.parent == new.parent == cache / "i18n"
 
     def test_source_run_never_loads_an_older_cache(self, qapp, tmp_path, read_only_install):
         package, cache = read_only_install
-        (package / "viska_sv.ts").write_text(NEW_TS)  # no .qm: a source run
+        (package / "viska_sv.ts").write_text(NEW_TS, encoding="utf-8")  # no .qm: a source run
         _compile(OLD_TS, cache / "i18n")  # unversioned leftover
         stale_version = cache / "i18n" / "0000stale"
         _compile(OLD_TS, stale_version)
@@ -436,7 +436,7 @@ class TestVersionedCache:
 
 
 def test_support_the_developer_entry_and_about_line() -> None:
-    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text()
+    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(encoding="utf-8")
     support = qml.index('text: qsTr("Support the developer…")')
     about = qml.index('text: qsTr("About")')
     assert support < about

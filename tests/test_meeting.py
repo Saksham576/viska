@@ -119,12 +119,12 @@ def test_local_lifecycle_save_and_priority(monkeypatch: Any, qtbot: Any, tmp_pat
         assert service.defaultSaveUrl(fmt).endswith(f"interview.{fmt}")
         target = tmp_path / f"saved.{fmt}"
         assert service.saveResult(str(target), fmt)
-        assert "Talare 1" in target.read_text()
-        assert "spoken" in target.read_text()
-    assert (tmp_path / "saved.md").read_text() == (
+        assert "Talare 1" in target.read_text(encoding="utf-8")
+        assert "spoken" in target.read_text(encoding="utf-8")
+    assert (tmp_path / "saved.md").read_text(encoding="utf-8") == (
         "# interview\n\n**00:00:01 · Talare 1**\n\nspoken\n"
     )
-    assert (tmp_path / "saved.srt").read_text() == (
+    assert (tmp_path / "saved.srt").read_text(encoding="utf-8") == (
         "1\n00:00:01,000 --> 00:00:02,000\nTalare 1: spoken\n"
     )
     assert service.start(str(path), 0, False, "")
@@ -261,12 +261,12 @@ def test_cli_uses_service(monkeypatch: Any, tmp_path: Path, capsys: Any) -> None
 
     monkeypatch.setattr(MeetingService, "start", start)
     monkeypatch.setattr(
-        MeetingService, "saveResult", lambda self, path, fmt: Path(path).write_text("ok") or True
+        MeetingService, "saveResult", lambda self, path, fmt: Path(path).write_text("ok", encoding="utf-8") or True
     )
     assert (
         cli.run_meeting([str(source), "--speakers", "2", "--no-speakers", "--format", "srt"]) == 0
     )
-    assert (tmp_path / "source.srt").read_text() == "ok"
+    assert (tmp_path / "source.srt").read_text(encoding="utf-8") == "ok"
     assert "source.srt" in capsys.readouterr().out
 
 
@@ -621,7 +621,7 @@ def test_service_exports_turns_and_subtitles_from_the_right_source(
     )
     srt = tmp_path / "out.srt"
     assert service.saveResult(str(srt), "srt")
-    body = srt.read_text()
+    body = srt.read_text(encoding="utf-8")
     assert "Talare 1: Hello." in body and "Talare 1: More." in body  # per segment, not per turn
     assert "Hello. More." not in body
     cues = body.strip().split("\n\n")
@@ -629,7 +629,7 @@ def test_service_exports_turns_and_subtitles_from_the_right_source(
     assert all(len(cue.splitlines()[2]) <= 84 for cue in cues)
     md = tmp_path / "out.md"
     assert service.saveResult(str(md), "md")
-    assert md.read_text().startswith("# interview\n\n**00:00:00 · Talare 1**\n\nHello. More.\n\n")
+    assert md.read_text(encoding="utf-8").startswith("# interview\n\n**00:00:00 · Talare 1**\n\nHello. More.\n\n")
     assert not service.saveResult(str(tmp_path / "x.doc"), "doc")
     assert service.defaultSaveUrl("md").endswith("interview.md")
 
@@ -684,7 +684,7 @@ def test_unsaved_until_saved_or_copied_and_cleared_by_a_new_start(
     )
     assert service.chooseAndSave("md")
     assert not service.unsaved
-    assert (tmp_path / "chosen.md").read_text().startswith("# interview")
+    assert (tmp_path / "chosen.md").read_text(encoding="utf-8").startswith("# interview")
 
     assert service.start(str(path), 0, False, "")  # a new run starts clean ...
     assert not service.unsaved
@@ -770,7 +770,7 @@ def test_transcript_belongs_to_its_source_file_after_another_file_is_chosen(
     assert service.defaultSaveUrl("srt").endswith("interview.srt")
     out = tmp_path / "saved.md"
     assert service.saveResult(str(out), "md")
-    assert out.read_text().startswith("# interview\n")
+    assert out.read_text(encoding="utf-8").startswith("# interview\n")
 
     assert service.start(str(path_b), 0, False, "")  # the new run replaces the document
     assert service.resultFileName == ""

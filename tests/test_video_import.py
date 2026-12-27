@@ -28,7 +28,7 @@ def test_video_extensions_are_offered_by_the_chooser() -> None:
 
 
 def test_qml_drop_list_matches_the_chooser_list() -> None:
-    qml = (Path(dictation_mod.__file__).parents[1] / "ui" / "Main.qml").read_text()
+    qml = (Path(dictation_mod.__file__).parents[1] / "ui" / "Main.qml").read_text(encoding="utf-8")
     start = qml.index("readonly property var audioFileExtensions:")
     block = qml[start:qml.index("]", start)]
     listed = [part.strip().strip('"') for part in block.split("[", 1)[1].split(",")]
