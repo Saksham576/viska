@@ -19,7 +19,9 @@ The best speech models are too heavy for a phone, but not for a good computer. S
 phone borrow the one you have at home: pair the two with a QR code, dictate on the phone, and the
 computer at home turns your voice into text. The audio goes to your own computer and nowhere else.
 
-<!-- DEMO: replaced by the 15 second film when it is approved -->
+<p align="center">
+  <img src="docs/images/viska-phone-to-computer.gif" width="880" alt="A message is dictated on an Android phone. The sound goes to a computer, which turns it into text, and the text appears in the message field on the phone.">
+</p>
 
 <table>
   <tr>
@@ -88,7 +90,7 @@ should not have to give up your privacy to talk to your computer.
 
 | Where | What you get | Guide |
 |---|---|---|
-| macOS 13+ (Apple Silicon) | Signed and notarised app | [macOS setup](https://getviska.app/macos-setup/) |
+| macOS 14+ (Apple Silicon) | Signed and notarised app | [macOS setup](https://getviska.app/macos-setup/) |
 | Windows 11 (x64) | Installer (preview) | [Windows setup](https://getviska.app/windows-setup/) |
 | Debian, Ubuntu, Kubuntu | `.deb` package | [Linux setup](https://getviska.app/linux-setup/) |
 | Arch Linux, Omarchy | `.pkg.tar.zst` package | [Linux setup](https://getviska.app/linux-setup/) |
