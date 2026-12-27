@@ -114,7 +114,7 @@ app = BUNDLE(
         "CFBundleName": "Viska",
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
-        "LSMinimumSystemVersion": "13.0",
+        "LSMinimumSystemVersion": "14.0",
         "NSHighResolutionCapable": True,
         "NSMicrophoneUsageDescription": (
             "Viska records microphone audio only when you start dictation."

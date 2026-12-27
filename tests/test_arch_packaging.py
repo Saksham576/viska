@@ -49,6 +49,8 @@ def test_arch_package_metadata_and_payload_contract() -> None:
         "'libsecret'",
         "'libxkbcommon-x11'",
         "'xcb-util-cursor'",
+        "'xcb-util-keysyms'",
+        "'xcb-util-wm'",
         "'desktop-file-utils'",
         "'hicolor-icon-theme'",
     ):

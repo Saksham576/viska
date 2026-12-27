@@ -21,6 +21,8 @@ depends=(
   'libxkbcommon-x11'
   'libxcb'
   'xcb-util-cursor'
+  'xcb-util-keysyms'
+  'xcb-util-wm'
   'glib2'
   'dbus'
   'fontconfig'
