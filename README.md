@@ -2,20 +2,26 @@
   <img src="docs/images/viska-banner.png" width="820" alt="Viska. You speak. Viska types. Mac, Windows, Linux and Android.">
 </p>
 
-<p align="center"><strong>Private dictation for your computer and your phone.</strong><br>
-Free and open source. Your voice stays on your own devices.</p>
+<p align="center"><strong>Speak on your computer or your phone. Your own machine does the typing.</strong><br>
+Free, open source and private. No account, no subscription, no telemetry.</p>
 
 <p align="center">
-  <a href="https://getviska.app/#download"><strong>Download</strong></a> ·
+  <a href="https://github.com/aeonmediagroup/viska/releases/latest"><strong>Download</strong></a> ·
   <a href="https://getviska.app/">Website</a> ·
   <a href="https://github.com/aeonmediagroup/viska-voice">Viska Voice for Android</a> ·
   <a href="https://getviska.app/about/#support">Support the project</a>
 </p>
 
 *Viska* is Swedish for "whisper". Press a key or tap the microphone, say what you want to write,
-and Viska puts the text where your cursor is, in any app. Most dictation tools send your voice to
-someone else's data centre. Viska turns speech into text on your own computer, on your own phone,
-or on your own GPU at home.
+and Viska puts the text where your cursor is, in any app.
+
+The best speech models are too heavy for a phone, but not for a good computer. So Viska lets your
+phone borrow the one you have at home: pair the two with a QR code, dictate on the phone, and the
+computer at home turns your voice into text. The audio goes to your own computer and nowhere else.
+
+<p align="center">
+  <img src="docs/images/viska-phone-to-computer.gif" width="880" alt="A message is dictated on an Android phone. The sound goes to a computer, which turns it into text, and the text appears in the message field on the phone.">
+</p>
 
 <table>
   <tr>
@@ -57,14 +63,17 @@ should not have to give up your privacy to talk to your computer.
 
 - **Dictate into any app.** Double-press a modifier key (or choose your own shortcut), speak and
   stop. The text is typed or pasted into the window you were in.
-- **Runs on your own hardware.** Whisper, KB-Whisper (the best models for Swedish) and Cohere
-  Transcribe 2 run locally on the CPU, Apple Silicon, NVIDIA or AMD. No account, no
-  subscription, no telemetry.
-- **Your phone, too.** Viska Voice is a voice input for Android. It transcribes on the phone
-  itself, or sends the audio over an encrypted connection to the GPU in your own computer.
-- **One GPU for all your devices.** Turn on host mode and let your laptop and your phone use the
-  graphics card in your desktop, through your own private network
-  ([host mode guide](docs/HOST_MODE.md)).
+- **Your phone, through your own computer.** Viska Voice is a voice input for Android. It sends
+  the audio over an encrypted connection to your computer, or transcribes on the phone itself
+  when the computer is out of reach.
+- **The server is included.** Turn on host mode in the desktop app and your laptop and your phone
+  share one computer ([host mode guide](docs/HOST_MODE.md)). For a machine that is always on
+  there is [Viska Server](https://github.com/aeonmediagroup/viska-server).
+- **Runs on your own hardware.** Whisper, KB-Whisper and Cohere Transcribe 2 run locally. See
+  [what is accelerated where](#hardware).
+- **Strong in Swedish.** KB-Whisper, trained by the National Library of Sweden, is built in on
+  the computer and on the phone. In [the library's own tests](https://huggingface.co/KBLab/kb-whisper-large)
+  the best model makes on average 47% fewer word errors than Whisper large-v3.
 - **16 languages.** Switch with a double-press of the right modifier, or let Viska detect the
   language.
 - **Proofreading that keeps your voice.** *Grammar* fixes spelling and punctuation. *Intuitive*
@@ -81,18 +90,33 @@ should not have to give up your privacy to talk to your computer.
 
 | Where | What you get | Guide |
 |---|---|---|
-| macOS 13+ (Apple Silicon) | Signed and notarised app | [macOS setup](https://getviska.app/macos-setup/) |
+| macOS 14+ (Apple Silicon) | Signed and notarised app | [macOS setup](https://getviska.app/macos-setup/) |
 | Windows 11 (x64) | Installer (preview) | [Windows setup](https://getviska.app/windows-setup/) |
 | Debian, Ubuntu, Kubuntu | `.deb` package | [Linux setup](https://getviska.app/linux-setup/) |
 | Arch Linux, Omarchy | `.pkg.tar.zst` package | [Linux setup](https://getviska.app/linux-setup/) |
 | Android 9+ | Viska Voice app | [Viska Voice](https://getviska.app/voice/) |
 
-Everything is on **[getviska.app](https://getviska.app/#download)**, with a SHA-256 checksum for
-every download. The first start walks you through the microphone, the shortcut and a speech
+Get the files from **[the latest release](https://github.com/aeonmediagroup/viska/releases/latest)**
+or from [getviska.app](https://getviska.app/#download). They are the same files, with a SHA-256
+checksum for each. The first start walks you through the microphone, the shortcut and a speech
 model for your language.
 
 Viska Voice is on its way to Google Play, and an iPhone app for the App Store is planned. Until
 then, Android users can install the app straight from the website.
+
+## Hardware
+
+| Computer | Speech models run on |
+|---|---|
+| Mac with Apple Silicon | The GPU, through Metal |
+| Debian, Ubuntu with AMD Radeon or compatible integrated graphics | The GPU, through Vulkan |
+| Debian, Ubuntu with NVIDIA | The GPU, through CUDA, after `sudo viska-gpu-setup install` |
+| Arch, Omarchy | The CPU for now |
+| Windows 11 | The CPU for now |
+| Viska Server on Ubuntu or Debian | NVIDIA through CUDA, or the CPU. AMD ROCm is experimental |
+
+The smaller models are quick enough on an ordinary CPU. GPU support for Windows and Arch is
+something we want, and help is welcome.
 
 ## The Viska family
 
@@ -128,7 +152,10 @@ NVIDIA acceleration, are in [`docs/LINUX.md`](docs/LINUX.md). Architecture notes
 
 ## Contributing
 
-Bug reports, ideas, translations and pull requests are welcome. Start with
+Bug reports, ideas, translations and pull requests are welcome. Issues marked
+[good first issue](https://github.com/aeonmediagroup/viska/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+are small and say where to look and how to test. Questions go in
+[Discussions](https://github.com/aeonmediagroup/viska/discussions). Start with
 [CONTRIBUTING.md](https://github.com/aeonmediagroup/.github/blob/main/CONTRIBUTING.md), and use
 the issue templates so we get what we need to help. Please report security problems privately,
 as described in [SECURITY.md](https://github.com/aeonmediagroup/.github/blob/main/SECURITY.md).
