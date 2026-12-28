@@ -30,7 +30,7 @@ CONTROL_TEMPLATE = """\
 Package: viska
 Version: {version}
 Architecture: amd64
-Maintainer: Aeon Media Group AB <info@aeonmedia.se>
+Maintainer: Per Markus Andersson <252931263+per-markus-andersson@users.noreply.github.com>
 Installed-Size: {installed_size_kb}
 Depends: python3 (>= 3.11), python3-venv, python3-dev, gcc, libc6-dev, libportaudio2,
  libvulkan1, libgomp1, libegl1, libgl1, libopengl0, libxkbcommon0, libxkbcommon-x11-0,
