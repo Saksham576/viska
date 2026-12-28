@@ -278,8 +278,9 @@ def test_length_report_flags_only_much_longer_translations(tmp_path) -> None:
         "<message><source>Open</source><translation>Öffnen</translation></message>\n"
         f"<message><source>{'a' * 50}</source><translation>{'b' * 65}</translation></message>\n"
         '<message><source>Skip</source><translation type="unfinished"></translation></message>\n'
-        "</context></TS>\n"
-    , encoding="utf-8")
+        "</context></TS>\n",
+        encoding="utf-8",
+    )
     flagged = report.long_messages(ts)
     # "Quit" (+16 chars, +400 %) is flagged; "Open" is short; the 50-character text only
     # grows 30 % and unfinished entries are ignored.
@@ -302,7 +303,9 @@ def test_unknown_saved_ui_language_resets_to_system(tmp_path) -> None:
 
 
 def test_language_picker_lists_every_ui_language() -> None:
-    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(encoding="utf-8")
+    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(
+        encoding="utf-8"
+    )
     for code in UI_LANGUAGES:
         if code != "system":
             assert f'value: "{code}"' in qml, f"{code} missing from the language picker"
@@ -436,7 +439,9 @@ class TestVersionedCache:
 
 
 def test_support_the_developer_entry_and_about_line() -> None:
-    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(encoding="utf-8")
+    qml = (Path(__file__).parents[1] / "src" / "viska" / "ui" / "Main.qml").read_text(
+        encoding="utf-8"
+    )
     support = qml.index('text: qsTr("Support the developer…")')
     about = qml.index('text: qsTr("About")')
     assert support < about

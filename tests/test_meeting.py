@@ -261,7 +261,9 @@ def test_cli_uses_service(monkeypatch: Any, tmp_path: Path, capsys: Any) -> None
 
     monkeypatch.setattr(MeetingService, "start", start)
     monkeypatch.setattr(
-        MeetingService, "saveResult", lambda self, path, fmt: Path(path).write_text("ok", encoding="utf-8") or True
+        MeetingService,
+        "saveResult",
+        lambda self, path, fmt: Path(path).write_text("ok", encoding="utf-8") or True,
     )
     assert (
         cli.run_meeting([str(source), "--speakers", "2", "--no-speakers", "--format", "srt"]) == 0
@@ -629,7 +631,9 @@ def test_service_exports_turns_and_subtitles_from_the_right_source(
     assert all(len(cue.splitlines()[2]) <= 84 for cue in cues)
     md = tmp_path / "out.md"
     assert service.saveResult(str(md), "md")
-    assert md.read_text(encoding="utf-8").startswith("# interview\n\n**00:00:00 · Talare 1**\n\nHello. More.\n\n")
+    assert md.read_text(encoding="utf-8").startswith(
+        "# interview\n\n**00:00:00 · Talare 1**\n\nHello. More.\n\n"
+    )
     assert not service.saveResult(str(tmp_path / "x.doc"), "doc")
     assert service.defaultSaveUrl("md").endswith("interview.md")
 
