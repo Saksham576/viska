@@ -2,7 +2,10 @@
 
 ## Gate (every commit)
 
+Install all extras required by lint, typechecking, and tests:
+
 ```sh
+pip install -e ".[dev,stt,vad,host]"
 ruff check . && mypy src && pytest
 ```
 

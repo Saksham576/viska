@@ -135,9 +135,12 @@ Viska is Python 3.11+ with PySide6 (Qt Quick).
 git clone https://github.com/aeonmediagroup/viska.git
 cd viska
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[stt,dev]"
+pip install -e ".[dev,stt,vad,host]"
 viska
 ```
+
+On Linux, install the Qt and audio system libraries first (for example on Ubuntu/Debian:
+`build-essential cmake ffmpeg libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libglib2.0-0 libportaudio2`).
 
 Run the checks before you send a change:
 
